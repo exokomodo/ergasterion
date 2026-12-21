@@ -5,24 +5,66 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ergasterion</title>
 <style>
-:root { color-scheme: light dark; --fg: #1b1f24; --muted: #57606a; --bg: #fff; --line: #d0d7de; --ok: #1a7f37; --run: #0969da; --warn: #9a6700; --bad: #cf222e; }
-@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #30363d; --ok: #3fb950; --run: #58a6ff; --warn: #d29922; --bad: #f85149; } }
-body { font: 14px/1.4 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0 auto; padding: 1rem; max-width: 72rem; }
-h1 { font-size: 1.2rem; margin: 0 0 .25rem; } h2 { font-size: 1rem; margin: 1.25rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
-h3 { font-size: .9rem; margin: .75rem 0 .25rem; }
-a { color: var(--run); } .muted { color: var(--muted); } .err { color: var(--bad); }
-table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; color: var(--muted); font-size: .8rem; }
-.status::before { content: "\25CF  "; } .s-run { color: var(--run); } .s-wait { color: var(--warn); } .s-ok { color: var(--ok); } .s-bad { color: var(--bad); } .s-idle { color: var(--muted); }
-.win { display: grid; grid-template-columns: 8rem 10rem auto; gap: .5rem; align-items: center; } meter { width: 100%; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 0 1.5rem; }
-ul { margin: 0; padding-left: 1.2rem; } pre { white-space: pre-wrap; font-size: .8rem; margin: 0; }
+:root { color-scheme: light; --page: #f9f9f9; --card: #fff; --fg: #191919; --muted: #666; --line: #e7e7e7; --ring: rgba(11,11,11,.1);
+  --accent: #257de0; --link: #1b64be; --good: #006c10; --warn: #9a6700; --warn-fill: #fbb315; --bad: #c62f30; --bad-fill: #dc3c3d; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #0b0b0b; --card: #191919; --fg: #efefef; --muted: #9c9c9c; --line: #303030; --ring: rgba(255,255,255,.1);
+  --accent: #338ced; --link: #6aabf1; --good: #53c556; --warn: #fbb315; --warn-fill: #fbb315; --bad: #eb6263; --bad-fill: #dc3c3d; } }
+* { box-sizing: border-box; }
+body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--page); margin: 0 auto; padding: 1.5rem 1rem 3rem; max-width: 72rem; }
+h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1rem; margin: 2rem 0 .75rem; } h3 { font-size: .95rem; margin: 0 0 .5rem; }
+a { color: var(--link); } .muted { color: var(--muted); } .small { font-size: .85rem; } p { margin: .25rem 0; }
+#summary { margin: .25rem 0 1rem; }
+[role=tablist] { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
+[role=tab] { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: .5rem .75rem; cursor: pointer; white-space: nowrap; }
+[role=tab][aria-selected=true] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+[role=tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.badge { display: inline-block; min-width: 1.4em; margin-left: .35rem; padding: 0 .35rem; border-radius: 1em; background: var(--line); color: var(--fg); font-size: .8rem; text-align: center; font-weight: 400; }
+.dot { color: var(--warn); margin-left: .25rem; }
+[role=tabpanel] { padding-top: .5rem; }
+@media (max-width: 30rem) { [role=tab] { padding: .5rem .45rem; } }
+.card { background: var(--card); border: 1px solid var(--ring); border-radius: 8px; padding: 1rem; }
+.list { display: grid; gap: .75rem; }
+.row { display: grid; gap: .15rem; }
+.row .meta { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .85rem; color: var(--muted); }
+.attention { border-left: 3px solid var(--warn-fill); }
+.attention ul { margin: .25rem 0 0; padding-left: 1.2rem; }
+.st { font-weight: 600; white-space: nowrap; } .st-run { color: var(--accent); } .st-wait { color: var(--warn); } .st-ok { color: var(--good); } .st-bad { color: var(--bad); } .st-idle { color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem; }
+.tile .v { font-size: 2rem; font-weight: 600; line-height: 1.2; } .tile .l { color: var(--muted); font-size: .85rem; }
+.gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .75rem; }
+.gauge .pct { font-size: 2.75rem; font-weight: 600; line-height: 1.1; }
+.gauge .bar { position: relative; height: 14px; margin: 1.6rem 0 .5rem; border-radius: 7px; background: color-mix(in srgb, var(--fill) 20%, var(--card)); }
+.gauge .bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: var(--fill); }
+.gauge .ceil { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--fg); }
+.gauge .ceil > span { position: absolute; bottom: 100%; transform: translateX(-50%); font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.g-ok { --fill: var(--accent); } .g-near { --fill: var(--warn-fill); } .g-over { --fill: var(--bad-fill); }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .4rem .75rem .4rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .8rem; } td.n { font-variant-numeric: tabular-nums; }
+.hbar { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); margin-top: .45rem; }
+.scroll { overflow-x: auto; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; }
+details > summary { cursor: pointer; color: var(--muted); } details { margin-top: 1.5rem; }
+code, pre { font-size: .85rem; } pre { white-space: pre-wrap; margin: .5rem 0 0; }
+ul.plain { list-style: none; padding: 0; margin: .25rem 0 .75rem; } ul.plain li { margin: .2rem 0; }
 </style>
 </head>
 <body>
+<header>
 <h1>ergasterion</h1>
-<p id="meta" class="muted">Loading...</p>
-<main id="root"></main>
+<p id="summary" class="muted">Loading...</p>
+<nav role="tablist" aria-label="Dashboard sections" id="tabs">
+<button role="tab" id="t-work" aria-controls="p-work">Work</button>
+<button role="tab" id="t-queue" aria-controls="p-queue">Queue</button>
+<button role="tab" id="t-metrics" aria-controls="p-metrics">Metrics</button>
+<button role="tab" id="t-repos" aria-controls="p-repos">Repos</button>
+</nav>
+</header>
+<main>
+<section role="tabpanel" id="p-work" aria-labelledby="t-work"></section>
+<section role="tabpanel" id="p-queue" aria-labelledby="t-queue"></section>
+<section role="tabpanel" id="p-metrics" aria-labelledby="t-metrics"></section>
+<section role="tabpanel" id="p-repos" aria-labelledby="t-repos"></section>
+</main>
 <script id="state" type="application/json">null</script>
 <script>
 "use strict";
@@ -30,70 +72,206 @@ ul { margin: 0; padding-left: 1.2rem; } pre { white-space: pre-wrap; font-size: 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) if (v != null) n.setAttribute(k, v);
-  for (const k of kids) if (k != null) n.append(typeof k === "string" ? document.createTextNode(k) : k);
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(typeof k === "object" ? k : document.createTextNode(String(k)));
   return n;
 }
-const cls = { running: "s-run", preparing: "s-run", queued: "s-run", starting: "s-run", waiting: "s-wait", completed: "s-ok", failed: "s-bad", interrupted: "s-bad", cancelled: "s-bad", rolled_back: "s-bad" };
-const when = s => s ? new Date(s).toLocaleString() : "";
+const TABS = ["work", "queue", "metrics", "repos"];
+const ACTIVE = ["preparing", "queued", "starting", "running", "waiting"], FAILED = ["failed", "interrupted"];
+const stCls = s => ACTIVE.includes(s) ? (s === "waiting" ? "st-wait" : "st-run") : s === "completed" ? "st-ok" : FAILED.includes(s) || s === "cancelled" || s === "rolled_back" ? "st-bad" : "st-idle";
+const stIcon = { "st-run": "●", "st-wait": "◆", "st-ok": "✓", "st-bad": "✕", "st-idle": "○" };
+const status = (s, extra) => { const c = stCls(s); return el("span", { class: "st " + c }, `${stIcon[c]} ${s}${extra || ""}`); };
 const link = (href, text) => /^https?:\/\//.test(href || "") ? el("a", { href }, text) : text;
+const DAY = 864e5, WEEK = 7 * DAY;
+function dur(ms) {
+  const m = Math.floor(Math.abs(ms) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : m ? `${m} min` : "under a minute";
+}
+const ago = (iso, now) => iso ? dur(now - Date.parse(iso)) + " ago" : "";
+const sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
+
+// "[ergasterion] owner/name#12: title" -> issue fields for factory threads.
+function parse(t) {
+  const m = /^\[ergasterion\]\s+([\w.-]+\/[\w.-]+)#(\d+):\s*(.*)$/.exec(t.title || "");
+  return m ? { ref: `${m[1]}#${m[2]}`, url: `https://github.com/${m[1]}/issues/${m[2]}`, title: m[3] } : { ref: t.repo, title: t.title || t.threadId };
+}
+
+function threadRow(t, now) {
+  const p = parse(t), prs = Array.isArray(t.pullRequests) ? t.pullRequests : [];
+  return el("div", { class: "card row" },
+    el("div", {}, status(t.status, t.waitingForInput && t.status !== "waiting" ? " (needs input)" : ""), " ", link(p.url, p.ref)),
+    el("div", {}, p.title),
+    el("div", { class: "meta" }, [
+      [t.providerInstanceId, t.model].filter(Boolean).join(" / ") || null,
+      t.active ? `active for ${dur(now - Date.parse(t.createdAt))}` : `finished ${ago(t.updatedAt, now)}`,
+      link(t.link, "Open thread"),
+      ...prs.map(pr => link(pr.url, `PR #${pr.number}${pr.state && pr.state !== "open" ? " (" + pr.state + ")" : ""}`))].filter(Boolean).map(x => el("span", {}, x))));
+}
+
+function gaugeData(st) {
+  const ceil = st.limits.usageCeilingPercent, gauges = [], noData = [], disabled = [];
+  for (const p of st.providers || []) {
+    const ws = (p.usageLimits && p.usageLimits.windows) || [];
+    if (p.enabled === false) disabled.push(p.displayName);
+    else if (!ws.length) noData.push(p.displayName + (p.usageLimits && p.usageLimits.needsUsageAccess ? " (needs usage access)" : ""));
+    else for (const w of ws) gauges.push({ p, w, state: w.usedPercent >= ceil ? "over" : w.usedPercent >= ceil - 10 ? "near" : "ok" });
+  }
+  return { ceil, gauges, noData, disabled };
+}
+
+function attention(st, now) {
+  const items = [];
+  for (const r of st.repos || []) {
+    if (r.error) items.push([el("span", { class: "st st-bad" }, "✕ error"), ` ${r.name}: ${r.error}`]);
+    for (const i of r.blocked || []) items.push([el("span", { class: "st st-bad" }, "✕ blocked"), " ", link(i.url, `${r.name}#${i.number}`), ` ${i.title}`]);
+  }
+  for (const t of st.threads || []) {
+    if (t.factory && FAILED.includes(t.status) && now - Date.parse(t.updatedAt) <= WEEK)
+      items.push([status(t.status), " ", link(t.link, parse(t).ref), ` ${parse(t).title}, ${ago(t.updatedAt, now)}`]);
+    else if (t.waitingForInput || (t.status === "waiting" && t.factory))
+      items.push([el("span", { class: "st st-wait" }, "◆ needs input"), " ", link(t.link, parse(t).ref), ` ${parse(t).title}`]);
+  }
+  for (const g of gaugeData(st).gauges) if (g.state === "over")
+    items.push([el("span", { class: "st st-bad" }, "✕ usage"), ` ${g.p.displayName} ${g.w.label} at ${Math.round(g.w.usedPercent)}%, at or over the ${st.limits.usageCeilingPercent}% ceiling; dispatch pauses`]);
+  const t = st.lastTick;
+  if (t && t.error) items.push([el("span", { class: "st st-bad" }, "✕ tick"), ` last tick failed: ${t.error}`]);
+  for (const e of st.errors || []) items.push([el("span", { class: "st st-bad" }, "✕ error"), ` ${e}`]);
+  return items;
+}
+
+function work(st, now, att) {
+  const fac = (st.threads || []).filter(t => t.factory), active = fac.filter(t => t.active);
+  const done = fac.filter(t => !t.active).slice(0, 15), other = (st.threads || []).filter(t => !t.factory);
+  return [
+    att.length ? el("div", { class: "card attention" }, el("h3", {}, "Needs attention"), el("ul", {}, att.map(i => el("li", {}, i)))) : null,
+    el("h2", {}, `Active (${active.length} of ${st.limits.maxConcurrent})`),
+    active.length ? el("div", { class: "list" }, active.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads running."),
+    el("h2", {}, "Recently finished"),
+    done.length ? el("div", { class: "list" }, done.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "Nothing finished yet."),
+    other.length ? el("details", { "data-key": "other" }, el("summary", {}, `Other threads in active repos (${other.length})`),
+      el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, other.map(t => el("tr", {},
+        el("td", {}, status(t.status)), el("td", {}, link(t.link, t.title || t.threadId)), el("td", { class: "muted" }, t.repo),
+        el("td", { class: "muted" }, ago(t.updatedAt, now)))))))) : null,
+  ];
+}
+
+function queue(st) {
+  const repos = st.repos || [], busy = repos.filter(r => r.error || r.ready.length || r.inProgress.length || r.blocked.length);
+  const idle = repos.filter(r => !busy.includes(r)).map(r => r.name);
+  const bucket = (name, list) => list.length ? [el("h3", { class: "muted small" }, `${name} (${list.length})`),
+    el("ul", { class: "plain" }, list.map(i => el("li", {}, link(i.url, `#${i.number}`), ` ${i.title}`)))] : el("p", { class: "muted small" }, `${name}: none`);
+  if (!repos.length) return el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>");
+  return [
+    el("div", { class: "cols" }, busy.map(r => el("section", { class: "card" }, el("h3", {}, r.name),
+      r.error ? el("p", { class: "st-bad" }, "✕ " + r.error) : null,
+      bucket(`Ready, labeled ${r.label}`, r.ready), bucket("In progress", r.inProgress), bucket("Blocked", r.blocked)))),
+    idle.length ? el("p", { class: "muted", style: "margin-top:1rem" }, `Nothing queued: ${idle.join(", ")}.`) : null,
+  ];
+}
+
+function gauge(g, ceil, now) {
+  const pct = Math.round(g.w.usedPercent), clamped = Math.min(100, Math.max(0, g.w.usedPercent));
+  const label = { ok: "✓ under ceiling", near: "▲ near ceiling", over: "✕ at ceiling, dispatch pauses" }[g.state];
+  const reset = g.w.resetsAt ? `resets in ${dur(Date.parse(g.w.resetsAt) - now)}` : "no reset time";
+  const name = `${g.p.displayName} ${g.w.label || g.w.kind || g.w.id}`;
+  return el("div", { class: `card gauge g-${g.state}` },
+    el("div", { class: "muted small" }, g.p.displayName), el("h3", {}, g.w.label || g.w.kind || g.w.id),
+    el("div", { class: "pct" }, `${pct}%`),
+    el("div", { class: "bar", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": name,
+      "aria-valuetext": `${pct}% used, ${label.slice(2)}, ceiling ${ceil}%, ${reset}`, title: `${name}: ${pct}% used, ceiling ${ceil}%` },
+      el("i", { style: `width:${clamped}%` }), el("span", { class: "ceil", style: `left:calc(${ceil}% - 1px)` }, el("span", {}, `ceiling ${ceil}%`))),
+    el("div", { class: `small st ${g.state === "ok" ? "st-ok" : g.state === "near" ? "st-wait" : "st-bad"}` }, label),
+    el("div", { class: "muted small" }, reset));
+}
+
+function bars(title, counts, key) {
+  const rows = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...rows.map(r => r[1]));
+  return el("div", { class: "card" }, el("h3", {}, title), rows.length ? el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, key), el("th", { scope: "col" }, "Threads"), el("th", { style: "width:40%" }))),
+    el("tbody", {}, rows.map(([k, n]) => el("tr", {}, el("td", {}, key === "Status" ? status(k) : k), el("td", { class: "n" }, String(n)),
+      el("td", {}, el("span", { class: "hbar", style: `width:${n / max * 100}%`, title: `${k}: ${n}` })))))) : el("p", { class: "muted" }, "No factory threads yet."));
+}
+
+function metrics(st, now) {
+  const L = st.limits, s = st.stats || {}, repos = st.repos || [], gd = gaugeData(st);
+  const tile = (v, l) => el("div", { class: "card tile" }, el("div", { class: "v" }, String(v)), el("div", { class: "l" }, l));
+  const quiet = [gd.noData.length ? `No usage data: ${gd.noData.join(", ")}.` : "", gd.disabled.length ? `Disabled: ${gd.disabled.join(", ")}.` : ""].filter(Boolean).join(" ");
+  return [
+    el("div", { class: "tiles" },
+      tile(`${L.activeFactoryThreads} / ${L.maxConcurrent}`, "Active agents"),
+      tile(sum(repos, r => r.ready.length), "Ready to dispatch"),
+      tile(sum(repos, r => r.inProgress.length), "In progress"),
+      tile(sum(repos, r => r.blocked.length), "Blocked"),
+      tile(s.completed24h || 0, "Completed, 24h"),
+      tile(s.completed7d || 0, "Completed, 7d"),
+      tile(s.failed7d || 0, "Failed or interrupted, 7d")),
+    el("p", { class: "muted small" }, "Completed and failed counts cover factory threads t3 still lists in active repos, timed by their last update."),
+    el("h2", {}, "Usage"),
+    gd.gauges.length ? el("div", { class: "gauges" }, gd.gauges.map(g => gauge(g, gd.ceil, now))) : el("p", { class: "muted" }, "No provider reports usage."),
+    quiet ? el("p", { class: "muted small", style: "margin-top:.75rem" }, quiet) : null,
+    el("h2", {}, "Factory threads"),
+    el("div", { class: "cols" }, bars("By status", s.byStatus, "Status"), bars("By repo", s.byRepo, "Repo")),
+  ];
+}
+
+function reposTab(st, now) {
+  const L = st.limits, t = st.lastTick;
+  return [
+    (st.repos || []).length ? el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, st.repos.map(r => el("tr", {}, el("td", {}, r.name), el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
+        el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
+        [r.ready, r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))))))) : el("p", { class: "muted" }, "No active repos."),
+    el("h2", {}, "Limits"),
+    el("p", {}, `At most ${L.maxConcurrent} concurrent factory threads. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
+    el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
+    t ? el("details", { "data-key": "tick" }, el("summary", {}, `Last tick ${ago(t.at, now)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched`),
+      el("pre", {}, (t.lines || []).join("\n") || "No output.")) : el("p", { class: "muted" }, "No tick recorded yet."),
+  ];
+}
 
 function render(st) {
-  const L = st.limits, t = st.lastTick;
-  document.getElementById("meta").textContent =
-    `Updated ${when(st.generatedAt)}. Factory threads ${L.activeFactoryThreads} of ${L.maxConcurrent}. ` +
-    `Usage ceiling ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}. ` +
-    (t ? `Last tick ${when(t.at)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched${t.error ? ", error: " + t.error : ""}.` : "No tick recorded yet.");
-  const root = el("div");
-
-  root.append(el("h2", {}, "Providers"));
-  for (const p of st.providers || []) {
-    const u = p.usageLimits, sec = el("div");
-    sec.append(el("h3", {}, `${p.displayName} `, el("span", { class: "muted" }, p.enabled === false ? "disabled" : (p.status || ""))));
-    if (!u || !(u.windows || []).length) sec.append(el("p", { class: "muted" }, u && u.needsUsageAccess ? "Needs usage access." : "No usage data."));
-    for (const w of (u && u.windows) || []) {
-      const pct = Math.round(w.usedPercent), over = w.usedPercent >= L.usageCeilingPercent;
-      const label = `${w.label || w.kind || w.id}`, text = `${pct}% used${over ? " (over ceiling)" : ""}${w.resetsAt ? ", resets " + when(w.resetsAt) : ""}`;
-      sec.append(el("div", { class: "win" }, el("span", {}, label),
-        el("meter", { min: 0, max: 100, low: 70, high: L.usageCeilingPercent, optimum: 0, value: w.usedPercent, "aria-label": `${p.displayName} ${label}: ${text}` }),
-        el("span", { class: over ? "err" : "" }, text)));
-    }
-    root.append(sec);
-  }
-
-  root.append(el("h2", {}, "Threads"));
-  const tb = el("tbody");
-  for (const th of st.threads || []) {
-    tb.append(el("tr", {},
-      el("td", {}, el("span", { class: "status " + (cls[th.status] || "s-idle") }, th.status + (th.waitingForInput ? " (needs input)" : ""))),
-      el("td", {}, link(th.link, th.title || th.threadId), th.factory ? el("span", { class: "muted" }, " factory") : null),
-      el("td", {}, th.repo), el("td", {}, [th.providerInstanceId, th.model].filter(Boolean).join(" / ")),
-      el("td", {}, String(th.openPullRequestCount || 0)), el("td", { class: "muted" }, when(th.updatedAt))));
-  }
-  root.append((st.threads || []).length ? el("table", {}, el("thead", {}, el("tr", {}, ...["Status", "Thread", "Repo", "Provider", "Open PRs", "Updated"].map(h => el("th", { scope: "col" }, h)))), tb) : el("p", { class: "muted" }, "No threads."));
-
-  root.append(el("h2", {}, "Queue"));
-  const grid = el("div", { class: "grid" });
-  for (const r of st.repos || []) {
-    const box = el("section", {}, el("h3", {}, r.name), r.error ? el("p", { class: "err" }, r.error) : null);
-    for (const [name, list] of [[`Ready (${r.label})`, r.ready], ["In progress", r.inProgress], ["Blocked", r.blocked]]) {
-      box.append(el("div", { class: "muted" }, `${name}: ${(list || []).length}`));
-      if ((list || []).length) box.append(el("ul", {}, ...list.map(i => el("li", {}, link(i.url, `#${i.number} ${i.title}`)))));
-    }
-    grid.append(box);
-  }
-  root.append((st.repos || []).length ? grid : el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>"));
-
-  if (t && (t.lines || []).length) root.append(el("h2", {}, "Last tick"), el("pre", {}, t.lines.join("\n")));
-  if ((st.errors || []).length) root.append(el("h2", {}, "Errors"), el("ul", { class: "err" }, ...st.errors.map(e => el("li", {}, e))));
-  document.getElementById("root").replaceChildren(root);
+  const now = Date.parse(st.generatedAt) || Date.now(), L = st.limits, repos = st.repos || [], t = st.lastTick, att = attention(st, now);
+  const ready = sum(repos, r => r.ready.length);
+  document.getElementById("summary").textContent = `${L.activeFactoryThreads} of ${L.maxConcurrent} agents running, ${ready} queued, ` +
+    `${sum(repos, r => r.blocked.length)} blocked, ` + (t ? `last tick ${ago(t.at, Date.now())}` : "no tick yet") +
+    (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
+  const open = new Set([...document.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));
+  const fill = (id, kids) => document.getElementById(id).replaceChildren(...[kids].flat().filter(Boolean));
+  fill("p-work", work(st, now, att)); fill("p-queue", queue(st)); fill("p-metrics", metrics(st, now)); fill("p-repos", reposTab(st, now));
+  for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
+  const badge = (id, n, dot) => document.getElementById(id).replaceChildren(id.slice(2)[0].toUpperCase() + id.slice(3),
+    n ? el("span", { class: "badge" }, String(n)) : "", dot ? el("span", { class: "dot", title: "Needs attention" }, "▲", el("span", { class: "sr" }, " needs attention")) : "");
+  badge("t-work", L.activeFactoryThreads, att.length); badge("t-queue", ready); badge("t-metrics"); badge("t-repos");
 }
+
+function select(name, focus) {
+  if (!TABS.includes(name)) name = "work";
+  for (const id of TABS) {
+    const tab = document.getElementById("t-" + id), on = id === name;
+    tab.setAttribute("aria-selected", on); tab.tabIndex = on ? 0 : -1;
+    document.getElementById("p-" + id).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+}
+const tablist = document.getElementById("tabs");
+tablist.addEventListener("click", e => { const b = e.target.closest("[role=tab]"); if (b) location.hash = b.id.slice(2); });
+tablist.addEventListener("keydown", e => {
+  const i = TABS.indexOf(location.hash.slice(1)), cur = i < 0 ? 0 : i;
+  const next = { ArrowRight: cur + 1, ArrowLeft: cur - 1, Home: 0, End: TABS.length - 1 }[e.key];
+  if (next == null) return;
+  e.preventDefault();
+  const name = TABS[(next + TABS.length) % TABS.length];
+  history.replaceState(null, "", "#" + name); select(name, true);
+});
+addEventListener("hashchange", () => select(location.hash.slice(1)));
+select(location.hash.slice(1));
 
 const embedded = JSON.parse(document.getElementById("state").textContent);
 if (embedded) {
   render(embedded);
 } else {
   const poll = () => fetch("/api/state").then(r => r.json()).then(render)
-    .catch(e => { document.getElementById("meta").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; });
+    .catch(e => { document.getElementById("summary").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; });
   poll();
   setInterval(poll, 5000);
 }

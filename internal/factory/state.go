@@ -101,6 +101,8 @@ type RepoQueue struct {
 	Name       string     `json:"name"`
 	Path       string     `json:"path"`
 	Label      string     `json:"label"`
+	Provider   string     `json:"provider,omitempty"`
+	Model      string     `json:"model,omitempty"`
 	Ready      []IssueRef `json:"ready"`
 	InProgress []IssueRef `json:"inProgress"`
 	Blocked    []IssueRef `json:"blocked"`
@@ -115,6 +117,42 @@ type Limits struct {
 	ActiveFactoryThreads int     `json:"activeFactoryThreads"`
 }
 
+// Stats summarizes factory threads in active repos. Completion time is approximated by the
+// thread's last update, and only threads t3 still lists are counted.
+type Stats struct {
+	Completed24h int            `json:"completed24h"`
+	Completed7d  int            `json:"completed7d"`
+	Failed7d     int            `json:"failed7d"` // failed or interrupted
+	ByStatus     map[string]int `json:"byStatus"`
+	ByRepo       map[string]int `json:"byRepo"`
+}
+
+func (s *Stats) add(tv ThreadView, now time.Time) {
+	if !tv.Factory {
+		return
+	}
+	s.ByStatus[tv.Status]++
+	s.ByRepo[tv.Repo]++
+	at, err := time.Parse(time.RFC3339, tv.UpdatedAt)
+	if err != nil {
+		return
+	}
+	age := now.Sub(at)
+	switch tv.Status {
+	case "completed":
+		if age <= 24*time.Hour {
+			s.Completed24h++
+		}
+		if age <= 7*24*time.Hour {
+			s.Completed7d++
+		}
+	case "failed", "interrupted":
+		if age <= 7*24*time.Hour {
+			s.Failed7d++
+		}
+	}
+}
+
 // State is everything the dashboard shows.
 type State struct {
 	GeneratedAt time.Time    `json:"generatedAt"`
@@ -123,6 +161,7 @@ type State struct {
 	Repos       []RepoQueue  `json:"repos"`
 	LastTick    *TickResult  `json:"lastTick"`
 	Limits      Limits       `json:"limits"`
+	Stats       Stats        `json:"stats"`
 	Errors      []string     `json:"errors"`
 }
 
@@ -139,6 +178,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		Threads:     []ThreadView{},
 		Repos:       []RepoQueue{},
 		Errors:      []string{},
+		Stats:       Stats{ByStatus: map[string]int{}, ByRepo: map[string]int{}},
 	}
 	var err error
 	if st.Providers, err = LoadProviders(f.T3Home); err != nil {
@@ -154,9 +194,10 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			if tv.Factory && tv.Active {
 				st.Limits.ActiveFactoryThreads++
 			}
+			st.Stats.add(tv, st.GeneratedAt)
 			st.Threads = append(st.Threads, tv)
 		}
-		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}}
+		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: r.Provider, Model: r.Model, Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}}
 		issues, err := f.Issues(ctx, r, "")
 		if err != nil {
 			q.Error = err.Error()

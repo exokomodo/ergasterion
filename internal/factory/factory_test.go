@@ -330,3 +330,44 @@ func TestStateHandlerAndSnapshot(t *testing.T) {
 		t.Fatal("untrusted title must be escaped inside embedded JSON")
 	}
 }
+
+func TestStateStats(t *testing.T) {
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	threads := []Thread{
+		{ThreadID: "run", Title: "[ergasterion] o/r#1: a", Status: "running", UpdatedAt: ago(time.Minute)},
+		{ThreadID: "done1h", Title: "[ergasterion] o/r#2: b", Status: "completed", UpdatedAt: ago(time.Hour)},
+		{ThreadID: "done3d", Title: "[ergasterion] o/r#3: c", Status: "completed", UpdatedAt: ago(72 * time.Hour)},
+		{ThreadID: "done9d", Title: "[ergasterion] o/r#4: d", Status: "completed", UpdatedAt: ago(9 * 24 * time.Hour)},
+		{ThreadID: "fail2d", Title: "[ergasterion] o/r#5: e", Status: "failed", UpdatedAt: ago(48 * time.Hour)},
+		{ThreadID: "intr1h", Title: "[ergasterion] o/r#6: f", Status: "interrupted", UpdatedAt: ago(time.Hour)},
+		{ThreadID: "manual", Title: "manual", Status: "completed", UpdatedAt: ago(time.Minute)},
+	}
+	f, _, _ := harness(t, nil, threads, nil)
+	f.Config.Repos[0].Provider, f.Config.Repos[0].Model = "cursor", "auto"
+	st := f.BuildState(context.Background())
+	s := st.Stats
+	if s.Completed24h != 1 || s.Completed7d != 2 || s.Failed7d != 2 {
+		t.Fatalf("completed/failed counts wrong: %+v", s)
+	}
+	if s.ByStatus["completed"] != 3 || s.ByStatus["running"] != 1 || s.ByStatus["failed"] != 1 || len(s.ByStatus) != 4 {
+		t.Fatalf("byStatus should count factory threads only: %+v", s.ByStatus)
+	}
+	if s.ByRepo["o/r"] != 6 {
+		t.Fatalf("byRepo wrong: %+v", s.ByRepo)
+	}
+	if q := st.Repos[0]; q.Provider != "cursor" || q.Model != "auto" {
+		t.Fatalf("repo provider/model missing: %+v", q)
+	}
+}
+
+func TestStateStatsCountBeforeThreadCap(t *testing.T) {
+	var threads []Thread
+	for i := 0; i < maxThreads+10; i++ {
+		threads = append(threads, Thread{ThreadID: fmt.Sprint(i), Title: "[ergasterion] o/r#1: x", Status: "completed", UpdatedAt: time.Now().UTC().Format(time.RFC3339)})
+	}
+	f, _, _ := harness(t, nil, threads, nil)
+	st := f.BuildState(context.Background())
+	if len(st.Threads) != maxThreads || st.Stats.Completed24h != maxThreads+10 {
+		t.Fatalf("stats must count all threads, got %d of %d listed", st.Stats.Completed24h, len(st.Threads))
+	}
+}

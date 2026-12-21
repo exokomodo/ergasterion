@@ -80,6 +80,13 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 
 `ergasterion run` and `ergasterion serve` serve the dashboard at `addr`. The page polls `/api/state` every five seconds, and the server caches state for ten seconds so polling does not hit GitHub on every request. `/api/state` returns the same data as JSON.
 
+The page has four tabs, and the selected one is kept in the URL hash (`#work`, `#queue`, `#metrics`, `#repos`):
+
+- **Work**: a "Needs attention" block (blocked issues, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, and other threads in a collapsed list.
+- **Queue**: ready, in-progress, and blocked issues for each repo that has any. Idle repos are listed on one line.
+- **Metrics**: counts of active, queued, in-progress, blocked, completed, and failed work, one usage gauge per provider usage window with the usage ceiling marked, and factory threads by status and by repo.
+- **Repos**: the active repos, their settings, and the dispatch limits.
+
 The dashboard covers threads in active repos only, because `t3` has no command to list projects. It reads the local T3 installation only, so threads in linked T3 environments do not appear.
 
 ## Running it from a T3 Code session
