@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -66,19 +67,26 @@ type InputError string
 
 func (e InputError) Error() string { return string(e) }
 
-const maxAnswer = 20000 // characters
+const (
+	maxText  = 20000 // characters, for answers and issue bodies
+	maxTitle = 256
+)
+
+// activeRepo returns the configured repo named repo.
+func (f *Factory) activeRepo(repo string) (Repo, error) {
+	for _, c := range f.Config.Repos {
+		if c.Name == repo {
+			return c, nil
+		}
+	}
+	return Repo{}, InputError(fmt.Sprintf("%q is not an active repo: reload the dashboard, or run `ergasterion repo add <path>`", repo))
+}
 
 // target validates that repo is active and number is one of its open issues, using the cached list.
 func (f *Factory) target(ctx context.Context, repo string, number int) (Repo, Issue, error) {
-	var r Repo
-	found := false
-	for _, c := range f.Config.Repos {
-		if c.Name == repo {
-			r, found = c, true
-		}
-	}
-	if !found {
-		return r, Issue{}, InputError(fmt.Sprintf("%q is not an active repo: reload the dashboard, or run `ergasterion repo add <path>`", repo))
+	r, err := f.activeRepo(repo)
+	if err != nil {
+		return r, Issue{}, err
 	}
 	if number <= 0 {
 		return r, Issue{}, InputError("number must be a positive issue number")
@@ -111,8 +119,8 @@ func (f *Factory) MarkReady(ctx context.Context, repo string, number int) error 
 // assessment thread that decides whether the issue is now ready. It returns the new thread.
 func (f *Factory) Answer(ctx context.Context, repo string, number int, text string) (Started, error) {
 	text = strings.TrimSpace(text)
-	if utf8.RuneCountInString(text) > maxAnswer {
-		return Started{}, InputError(fmt.Sprintf("answer is longer than %d characters: shorten it", maxAnswer))
+	if utf8.RuneCountInString(text) > maxText {
+		return Started{}, InputError(fmt.Sprintf("answer is longer than %d characters: shorten it", maxText))
 	}
 	r, is, err := f.target(ctx, repo, number)
 	if err != nil {
@@ -133,6 +141,50 @@ func (f *Factory) Answer(ctx context.Context, repo string, number int, text stri
 		return Started{}, fmt.Errorf("assessment could not start: %v; run `ergasterion doctor`, then retry", err)
 	}
 	return s, nil
+}
+
+// Created is a new issue; when gh's output had no issue URL, Number is 0 and URL is what gh printed.
+type Created struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+var issueURL = regexp.MustCompile(`^https?://\S+/issues/(\d+)$`)
+
+// CreateIssue opens an issue in an active repo, adding its ready label when ready is set.
+func (f *Factory) CreateIssue(ctx context.Context, repo, title, body string, ready bool) (Created, error) {
+	r, err := f.activeRepo(repo)
+	if err != nil {
+		return Created{}, err
+	}
+	title = strings.TrimSpace(title)
+	switch {
+	case title == "":
+		return Created{}, InputError("title is required: type a short summary of the issue")
+	case strings.ContainsAny(title, "\r\n"):
+		return Created{}, InputError("title must be one line: move the details into the description")
+	case utf8.RuneCountInString(title) > maxTitle:
+		return Created{}, InputError(fmt.Sprintf("title is longer than %d characters: shorten it and put the rest in the description", maxTitle))
+	case utf8.RuneCountInString(body) > maxText:
+		return Created{}, InputError(fmt.Sprintf("description is longer than %d characters: shorten it", maxText))
+	}
+	// --title= keeps a title starting with "-" from parsing as a flag; the body goes on stdin.
+	args := []string{"issue", "create", "-R", r.Name, "--title=" + title, "--body-file", "-"}
+	if ready {
+		args = append(args, "--label", r.Label)
+	}
+	out, err := f.Run(ctx, "", body, f.GH, args...)
+	if err != nil {
+		return Created{}, fmt.Errorf("could not create the issue (%v): nothing was created; check `gh auth status` and that the %s label exists, then retry", err, r.Label)
+	}
+	f.InvalidateIssues()
+	printed := strings.TrimSpace(string(out))
+	lines := strings.Split(printed, "\n")
+	if m := issueURL.FindStringSubmatch(strings.TrimSpace(lines[len(lines)-1])); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return Created{Number: n, URL: m[0]}, nil
+	}
+	return Created{URL: printed}, nil
 }
 
 // Started is a thread `t3 thread start --json` reported; Link is empty if t3 did not print one.

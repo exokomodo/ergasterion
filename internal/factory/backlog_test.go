@@ -253,7 +253,7 @@ func TestActionValidation(t *testing.T) {
 		{"/api/ready", `{"repo":"o/r","number":7}`, "not an open issue"},
 		{"/api/ready", `{"repo":"o/r","number":1.5}`, "JSON"},
 		{"/api/ready", `not json`, "JSON"},
-		{"/api/answer", `{"repo":"o/r","number":2,"text":"` + strings.Repeat("é", maxAnswer+1) + `"}`, "20000"},
+		{"/api/answer", `{"repo":"o/r","number":2,"text":"` + strings.Repeat("é", maxText+1) + `"}`, "20000"},
 		{"/api/answer", `{"repo":"o/r","number":99,"text":"x"}`, "not an open issue"},
 	}
 	for _, c := range cases {
@@ -267,7 +267,7 @@ func TestActionValidation(t *testing.T) {
 		t.Fatalf("invalid requests must change nothing: %v", fr.calls)
 	}
 	// Exactly at the cap is accepted.
-	if code, out := post(t, srv, "/api/answer", `{"repo":"o/r","number":2,"text":"`+strings.Repeat("é", maxAnswer)+`"}`); code != 200 {
+	if code, out := post(t, srv, "/api/answer", `{"repo":"o/r","number":2,"text":"`+strings.Repeat("é", maxText)+`"}`); code != 200 {
 		t.Fatalf("text at the cap rejected: %d %v", code, out)
 	}
 }
@@ -376,4 +376,138 @@ func TestLoopbackAddr(t *testing.T) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// createHarness answers `gh issue create` with out and records each create's argv.
+func createHarness(t *testing.T, out string) (*Server, *fakeRun, *[][]string) {
+	f, fr, _ := harness(t, []Issue{issue(2, labels())}, nil, nil)
+	f.Config.Repos[0].Label = "go"
+	inner := fr.respond
+	fr.respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "gh issue create") {
+			return out, nil
+		}
+		return inner(cmd)
+	}
+	var argv [][]string
+	f.Run = func(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+		if len(args) > 1 && args[0] == "issue" && args[1] == "create" {
+			argv = append(argv, args)
+		}
+		return fr.run(ctx, dir, stdin, name, args...)
+	}
+	return NewServer(f), fr, &argv
+}
+
+func TestCreateIssue(t *testing.T) {
+	srv, fr, _ := createHarness(t, "Creating issue in o/r\n\nhttps://github.com/o/r/issues/123\n")
+	body := "## Why\n\n$(rm -rf ~) stays text.\n"
+	code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"  Add a thing  ","body":`+jsonString(body)+`,"ready":false}`)
+	if code != 200 || out["ok"] != true || out["number"] != float64(123) || out["url"] != "https://github.com/o/r/issues/123" || out["message"] != "created #123" {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	i := indexOf(fr.calls, "gh issue create")
+	if want := "gh issue create -R o/r --title=Add a thing --body-file -"; i < 0 || fr.calls[i] != want || fr.stdin[i] != body {
+		t.Fatalf("create call:\n got %v / %q\nwant %q with the body on stdin", fr.calls, fr.stdin, want)
+	}
+
+	// ready adds the repo's own label; an empty body is empty stdin.
+	code, out = post(t, srv, "/api/issue", `{"repo":"o/r","title":"Second","body":"","ready":true}`)
+	if code != 200 || out["message"] != "created #123 and labeled ready, dispatches on the next tick" {
+		t.Fatalf("create ready: %d %v", code, out)
+	}
+	c := fr.called("gh issue create")
+	if want := "gh issue create -R o/r --title=Second --body-file - --label go"; len(c) != 2 || c[1] != want || fr.stdin[len(fr.stdin)-1] != "" {
+		t.Fatalf("ready create:\n got %v\nwant %q with empty stdin", c, want)
+	}
+}
+
+func TestCreateIssueLeadingDashTitle(t *testing.T) {
+	srv, _, argv := createHarness(t, "https://github.com/o/r/issues/5\n")
+	if code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"--label=ready -R evil/x","body":"b"}`); code != 200 {
+		t.Fatalf("dash title: %d %v", code, out)
+	}
+	want := []string{"issue", "create", "-R", "o/r", "--title=--label=ready -R evil/x", "--body-file", "-"}
+	if len(*argv) != 1 || strings.Join((*argv)[0], "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("argv = %q, want %q", *argv, want)
+	}
+}
+
+func TestCreateIssueUnparseableURL(t *testing.T) {
+	srv, _, _ := createHarness(t, "created something odd\n")
+	code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"T"}`)
+	if code != 200 || out["ok"] != true || out["number"] != float64(0) || out["url"] != "created something odd" ||
+		out["message"] != "created the issue; gh printed: created something odd" {
+		t.Fatalf("fallback: %d %v", code, out)
+	}
+}
+
+func TestCreateIssueInvalidatesCache(t *testing.T) {
+	srv, fr, _ := createHarness(t, "https://github.com/o/r/issues/9\n")
+	srv.State(context.Background())
+	before := len(fr.called("gh api repos/o/r/issues?"))
+	if code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"T"}`); code != 200 {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	srv.State(context.Background())
+	if len(fr.called("gh api repos/o/r/issues?")) != before+1 {
+		t.Fatal("creating an issue must invalidate the issue and state caches")
+	}
+}
+
+func TestCreateIssueFailure(t *testing.T) {
+	srv, fr, _ := createHarness(t, "")
+	fr.respond = func(string) (string, error) { return "", errors.New("label not found") }
+	code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"T","ready":true}`)
+	if msg, _ := out["error"].(string); code != 502 || !strings.Contains(msg, "label not found") || !strings.Contains(msg, "gh auth status") {
+		t.Fatalf("gh failure: %d %v", code, out)
+	}
+}
+
+func TestCreateIssueValidation(t *testing.T) {
+	srv, fr, _ := createHarness(t, "https://github.com/o/r/issues/1\n")
+	cases := []struct{ body, want string }{
+		{`{"repo":"o/other","title":"T"}`, "not an active repo"},
+		{`{"repo":"o/r","title":"   "}`, "title is required"},
+		{`{"repo":"o/r","title":"a\nb"}`, "one line"},
+		{`{"repo":"o/r","title":"a\rb"}`, "one line"},
+		{`{"repo":"o/r","title":"` + strings.Repeat("é", maxTitle+1) + `"}`, "256"},
+		{`{"repo":"o/r","title":"T","body":"` + strings.Repeat("é", maxText+1) + `"}`, "20000"},
+		{`{"repo":"o/r","title":"T","ready":"yes"}`, "JSON"},
+	}
+	for _, c := range cases {
+		code, out := post(t, srv, "/api/issue", c.body)
+		msg, _ := out["error"].(string)
+		if code != 400 || out["ok"] != false || !strings.Contains(msg, c.want) {
+			t.Errorf("%.60s: %d %v, want 400 containing %q", c.body, code, out, c.want)
+		}
+	}
+	if c := fr.called("gh issue"); len(c) != 0 {
+		t.Fatalf("invalid requests must change nothing: %v", c)
+	}
+	// Exactly at the caps is accepted.
+	if code, out := post(t, srv, "/api/issue", `{"repo":"o/r","title":"`+strings.Repeat("é", maxTitle)+`","body":"`+strings.Repeat("é", maxText)+`"}`); code != 200 {
+		t.Fatalf("at the caps rejected: %d %v", code, out)
+	}
+}
+
+func TestCreateIssueGuarded(t *testing.T) {
+	srv, fr, _ := createHarness(t, "https://github.com/o/r/issues/1\n")
+	for name, mod := range map[string]func(*http.Request){
+		"no custom header": func(r *http.Request) { r.Header.Del("X-Ergasterion") },
+		"foreign origin":   func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"foreign host":     func(r *http.Request) { r.Host = "evil.example:7373"; r.Header.Del("Origin") },
+		"form post":        func(r *http.Request) { r.Header.Set("Content-Type", "application/x-www-form-urlencoded") },
+	} {
+		r := local("POST", "/api/issue", `{"repo":"o/r","title":"T"}`)
+		mod(r)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, r)
+		if rec.Code != 403 {
+			t.Errorf("%s: %d, want 403", name, rec.Code)
+		}
+	}
+	if c := fr.called("gh issue"); len(c) != 0 {
+		t.Fatalf("rejected requests reached gh: %v", c)
+	}
 }

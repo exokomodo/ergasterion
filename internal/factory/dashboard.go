@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -63,15 +64,32 @@ func NewServer(f *Factory) *Server {
 		}
 		return map[string]any{"message": msg, "thread": st.ThreadID, "link": st.Link}, err
 	}))
+	s.mux.HandleFunc("POST /api/issue", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		c, err := s.f.CreateIssue(ctx, req.Repo, req.Title, req.Body, req.Ready)
+		msg := fmt.Sprintf("created #%d", c.Number)
+		if c.Number == 0 {
+			msg = "created the issue"
+		}
+		if req.Ready {
+			msg += " and labeled ready, dispatches on the next tick"
+		}
+		if c.Number == 0 {
+			msg += "; gh printed: " + c.URL
+		}
+		return map[string]any{"message": msg, "number": c.Number, "url": c.URL}, err
+	}))
 	return s
 }
 
-const maxBody = 256 << 10 // fits maxAnswer characters even when every one is JSON-escaped
+const maxBody = 256 << 10 // fits maxText characters even when every one is JSON-escaped
 
 type actionReq struct {
 	Repo   string `json:"repo"`
 	Number int    `json:"number"`
 	Text   string `json:"text"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Ready  bool   `json:"ready"`
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -85,7 +103,7 @@ func (s *Server) action(do func(context.Context, actionReq) (map[string]any, err
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req actionReq
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]any{"ok": false, "error": `request body must be JSON like {"repo":"owner/name","number":1,"text":"..."} under 256 KiB: ` + err.Error()})
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "request body must be a JSON object under 256 KiB, as the dashboard sends it: " + err.Error()})
 			return
 		}
 		// Finish the action even if the browser goes away, so a comment is never posted without its follow-up.

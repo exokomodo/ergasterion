@@ -48,7 +48,7 @@ code, pre { font-size: .85rem; } pre { white-space: pre-wrap; margin: .5rem 0 0;
 ul.plain { list-style: none; padding: 0; margin: .25rem 0 .75rem; } ul.plain li { margin: .2rem 0; overflow-wrap: anywhere; }
 ul.plain li.held { margin: .5rem 0; }
 .bl-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .5rem 0 .25rem; }
-input[type=search], textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
+input[type=search], input[type=text], textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
 input[type=search] { flex: 1 1 14rem; min-width: 0; }
 details.bl { margin-top: .75rem; } details.bl > summary { color: var(--fg); font-weight: 600; }
 ul.bl-list { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .5rem; }
@@ -59,7 +59,9 @@ button.b { font: inherit; font-size: .85rem; padding: .25rem .7rem; border: 1px 
 button.b.main { font-weight: 600; border-color: var(--accent); }
 button.b:disabled, button.b[aria-disabled=true] { opacity: .5; cursor: default; }
 button.b:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ans { display: grid; gap: .4rem; margin-top: .6rem; } .ans textarea { width: 100%; min-height: 6rem; resize: vertical; }
+.ans { display: grid; gap: .4rem; margin-top: .6rem; } .ans textarea { width: 100%; min-height: 6rem; resize: vertical; } .ans input[type=text] { width: 100%; }
+/* Pinned to the visible width of the scrolling repos table so the form never needs horizontal scroll. */
+.nf { position: sticky; left: 0; max-width: min(36rem, calc(100vw - 2rem)); } .nf .ans { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -217,7 +219,8 @@ function queue(st) {
 
 // Backlog tab. Its controls are static HTML so typing in the filter is never interrupted by a poll;
 // open answer forms, their text, and per-row results live in ui and are redrawn from it.
-const ui = { filter: "", hideEpics: true, forms: new Map(), rows: new Map(), userOpen: new Map() };
+// The Repos tab keeps its open New issue forms (issues) and their results (created) the same way, keyed by repo.
+const ui = { filter: "", hideEpics: true, forms: new Map(), rows: new Map(), userOpen: new Map(), issues: new Map(), created: new Map() };
 let last = null;
 const canAct = () => !embedded && !!(last && last.actions);
 const isEpic = i => i.labels.some(l => l.toLowerCase() === "epic") || i.title.includes("EPIC");
@@ -233,7 +236,15 @@ function btn(text, on, attrs) {
 }
 function result(rs) {
   if (rs.busy) return el("p", { class: "muted small" }, "Working...");
-  return rs.msg ? el("p", { class: "small st " + (rs.ok ? "st-ok" : "st-bad") }, (rs.ok ? "✓ " : "✕ ") + rs.msg, rs.link ? [" ", link(rs.link, "Open thread")] : null) : null;
+  return rs.msg ? el("p", { class: "small st " + (rs.ok ? "st-ok" : "st-bad") }, (rs.ok ? "✓ " : "✕ ") + rs.msg, rs.link ? [" ", link(rs.link, rs.linkText || "Open thread")] : null) : null;
+}
+// postAction sends one action the way the server's guard requires and returns its JSON, or throws its error.
+async function postAction(path, payload) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Ergasterion": "1" }, body: JSON.stringify(payload) });
+  const body = await res.text();
+  let j; try { j = JSON.parse(body); } catch { j = { error: body.trim() }; }
+  if (!res.ok || !j.ok) throw new Error(j.error || `request failed with HTTP ${res.status}`);
+  return j;
 }
 async function act(r, i, path, text) {
   const key = `${r.name}#${i.number}`, base = { repo: r.name, number: i.number, title: i.title, url: i.url, path };
@@ -241,11 +252,7 @@ async function act(r, i, path, text) {
   renderBacklog(); renderQueue();
   let rs;
   try {
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Ergasterion": "1" },
-      body: JSON.stringify(text == null ? { repo: r.name, number: i.number } : { repo: r.name, number: i.number, text }) });
-    const body = await res.text();
-    let j; try { j = JSON.parse(body); } catch { j = { error: body.trim() }; }
-    if (!res.ok || !j.ok) throw new Error(j.error || `request failed with HTTP ${res.status}`);
+    const j = await postAction(path, text == null ? { repo: r.name, number: i.number } : { repo: r.name, number: i.number, text });
     rs = { ok: true, msg: j.message, link: j.link };
     if (text != null) ui.forms.delete(key);
   } catch (e) { rs = { ok: false, msg: e.message || String(e) }; }
@@ -362,14 +369,59 @@ function metrics(st, now) {
   ];
 }
 
+const niId = k => "ni-" + k.replace(/[^\w-]/g, "_");
+async function createIssue(r) {
+  const k = r.name, f = ui.issues.get(k);
+  ui.created.set(k, { busy: true });
+  renderRepos();
+  let rs;
+  try {
+    const j = await postAction("/api/issue", { repo: k, title: f.title, body: f.body, ready: f.ready });
+    rs = { ok: true, msg: j.message, link: j.url, linkText: "Open issue" };
+    ui.issues.delete(k);
+  } catch (e) { rs = { ok: false, msg: e.message || String(e) }; }
+  ui.created.set(k, rs);
+  document.getElementById("live").textContent = `${k}: ${rs.msg}`;
+  renderRepos();
+  if (!embedded) poll();
+}
+// The row under a repo holds its open New issue form, its last result, or nothing.
+function newIssueRow(r) {
+  const k = r.name, f = ui.issues.get(k), rs = ui.created.get(k) || {}, id = niId(k);
+  if (!f && !rs.msg && !rs.busy) return null;
+  let form = null;
+  if (f) {
+    const ti = el("input", { type: "text", id: id + "-t", maxlength: 256, autocomplete: "off", required: "", "data-focus": "nt:" + k });
+    const ta = el("textarea", { id: id + "-b", rows: 4, maxlength: 20000, "data-focus": "nb:" + k });
+    const cb = el("input", { type: "checkbox", "aria-describedby": id + "-h", "data-focus": "nr:" + k });
+    ti.value = f.title; ta.value = f.body; cb.checked = f.ready;
+    const go = btn("Create issue", () => createIssue(r), { class: "b main", disabled: rs.busy || !f.title.trim() ? "" : null, "data-focus": "nc:" + k });
+    ti.addEventListener("input", () => { f.title = ti.value; go.disabled = !!(ui.created.get(k) || {}).busy || !ti.value.trim(); });
+    ta.addEventListener("input", () => { f.body = ta.value; });
+    cb.addEventListener("change", () => { f.ready = cb.checked; });
+    form = el("div", { class: "ans" }, el("label", { for: ti.id }, "Title"), ti,
+      el("label", { for: ta.id }, "Description (optional, markdown, posted to GitHub as written)"), ta,
+      el("div", {}, el("label", {}, cb, " Mark ready immediately"), el("p", { class: "muted small", id: id + "-h" }, `Adds ${r.label}; dispatches on the next tick unless a dependency holds it.`)),
+      el("div", { class: "acts" }, go, btn("Cancel", () => { ui.issues.delete(k); renderRepos(); }, { "data-focus": "nx:" + k })));
+  }
+  return el("tr", { class: "nf-row" }, el("td", { colspan: 8 }, el("div", { class: "nf" }, form, result(rs))));
+}
 function reposTab(st, now) {
-  const L = st.limits, t = st.lastTick;
+  const L = st.limits, t = st.lastTick, actions = canAct();
+  const toggle = r => btn("New issue", () => {
+    const k = r.name;
+    if (ui.issues.has(k)) ui.issues.delete(k); else { ui.issues.set(k, { title: "", body: "", ready: false }); ui.created.delete(k); }
+    renderRepos();
+    const ti = document.getElementById(niId(k) + "-t"); if (ti) ti.focus();
+  }, { "aria-expanded": String(ui.issues.has(r.name)), "data-focus": "new:" + r.name });
   return [
+    (st.repos || []).length && !actions ? el("p", { class: "muted small" }, "Actions are available in the live dashboard.") : null,
     (st.repos || []).length ? el("div", { class: "scroll" }, el("table", {},
       el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "Held", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
-      el("tbody", {}, st.repos.map(r => el("tr", {}, el("td", {}, r.name), el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
+      el("tbody", {}, st.repos.flatMap(r => [el("tr", {}, el("td", {}, r.name, actions ? el("div", { class: "acts" }, toggle(r)) : null),
+        el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
         el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
-        [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))))))) : el("p", { class: "muted" }, "No active repos."),
+        [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))), actions ? newIssueRow(r) : null])))) : el("p", { class: "muted" }, "No active repos."),
     el("h2", {}, "Limits"),
     el("p", {}, `At most ${L.maxConcurrent} concurrent factory threads. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
     el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
@@ -387,7 +439,7 @@ function render(st) {
     (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
   const open = new Set([...document.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));
   const fill = (id, kids) => document.getElementById(id).replaceChildren(...[kids].flat().filter(Boolean));
-  fill("p-work", work(st, now, att)); renderQueue(); fill("p-metrics", metrics(st, now)); fill("p-repos", reposTab(st, now));
+  fill("p-work", work(st, now, att)); renderQueue(); fill("p-metrics", metrics(st, now)); renderRepos();
   for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
   renderBacklog();
   const badge = (id, n, dot) => document.getElementById(id).replaceChildren(id.slice(2)[0].toUpperCase() + id.slice(3),
@@ -395,6 +447,12 @@ function render(st) {
   badge("t-work", L.activeFactoryThreads, att.length); badge("t-queue", ready); badge("t-backlog", sum(repos, r => (r.backlog || []).length)); badge("t-metrics"); badge("t-repos");
 }
 
+function renderRepos() {
+  if (!last) return;
+  const p = document.getElementById("p-repos"), open = !!p.querySelector("details[open]");
+  keepFocus(() => p.replaceChildren(...reposTab(last, Date.parse(last.generatedAt) || Date.now()).filter(Boolean)));
+  if (open) p.querySelector("details").open = true;
+}
 function renderQueue() { if (last) keepFocus(() => document.getElementById("p-queue").replaceChildren(...[queue(last)].flat().filter(Boolean))); }
 
 function select(name, focus) {
