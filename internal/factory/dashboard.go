@@ -61,7 +61,10 @@ func (s *Server) State(ctx context.Context) State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if time.Since(s.at) > cacheTTL {
-		s.state, s.at = s.f.BuildState(ctx), time.Now()
+		// The build serves every poller for cacheTTL, so one browser going away must not cancel it.
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		s.state, s.at = s.f.BuildState(bctx), time.Now()
 	}
 	return s.state
 }

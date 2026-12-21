@@ -371,3 +371,20 @@ func TestStateStatsCountBeforeThreadCap(t *testing.T) {
 		t.Fatalf("stats must count all threads, got %d of %d listed", st.Stats.Completed24h, len(st.Threads))
 	}
 }
+
+// A browser that goes away mid-request must not poison the cached state with "context canceled" errors.
+func TestStateSurvivesCanceledRequest(t *testing.T) {
+	f, fr, _ := harness(t, []Issue{issue(1)}, nil, nil)
+	f.Run = func(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return fr.run(ctx, dir, stdin, name, args...)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	st := NewServer(f).State(ctx)
+	if len(st.Errors) != 0 || st.Repos[0].Error != "" {
+		t.Fatalf("canceled request leaked into state: %v / %q", st.Errors, st.Repos[0].Error)
+	}
+}
