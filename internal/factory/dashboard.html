@@ -98,7 +98,7 @@ function parse(t) {
 function threadRow(t, now) {
   const p = parse(t), prs = Array.isArray(t.pullRequests) ? t.pullRequests : [];
   return el("div", { class: "card row" },
-    el("div", {}, status(t.status, t.waitingForInput && t.status !== "waiting" ? " (needs input)" : ""), " ", link(p.url, p.ref)),
+    el("div", {}, status(t.status, t.waitingForInput ? " (needs input)" : ""), " ", link(p.url, p.ref)),
     el("div", {}, p.title),
     el("div", { class: "meta" }, [
       [t.providerInstanceId, t.model].filter(Boolean).join(" / ") || null,
@@ -127,7 +127,7 @@ function attention(st, now) {
   for (const t of st.threads || []) {
     if (t.factory && FAILED.includes(t.status) && now - Date.parse(t.updatedAt) <= WEEK)
       items.push([status(t.status), " ", link(t.link, parse(t).ref), ` ${parse(t).title}, ${ago(t.updatedAt, now)}`]);
-    else if (t.waitingForInput || (t.status === "waiting" && t.factory))
+    else if (t.waitingForInput)
       items.push([el("span", { class: "st st-wait" }, "◆ needs input"), " ", link(t.link, parse(t).ref), ` ${parse(t).title}`]);
   }
   for (const g of gaugeData(st).gauges) if (g.state === "over")
