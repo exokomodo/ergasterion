@@ -48,7 +48,7 @@ function render(st) {
   root.append(el("h2", {}, "Providers"));
   for (const p of st.providers || []) {
     const u = p.usageLimits, sec = el("div");
-    sec.append(el("h3", {}, `${p.displayName} `, el("span", { class: "muted" }, `${p.status || ""}${p.enabled === false ? ", disabled" : ""}`)));
+    sec.append(el("h3", {}, `${p.displayName} `, el("span", { class: "muted" }, p.enabled === false ? "disabled" : (p.status || ""))));
     if (!u || !(u.windows || []).length) sec.append(el("p", { class: "muted" }, u && u.needsUsageAccess ? "Needs usage access." : "No usage data."));
     for (const w of (u && u.windows) || []) {
       const pct = Math.round(w.usedPercent), over = w.usedPercent >= L.usageCeilingPercent;
