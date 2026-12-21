@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -86,6 +87,7 @@ type ThreadView struct {
 	Thread
 	Repo    string `json:"repo"`
 	Factory bool   `json:"factory"`
+	Assess  bool   `json:"assess"`
 	Active  bool   `json:"active"`
 }
 
@@ -96,17 +98,53 @@ type IssueRef struct {
 	URL    string `json:"url"`
 }
 
+// BacklogIssue is an open issue that is not ready, in progress, or blocked.
+type BacklogIssue struct {
+	Number            int       `json:"number"`
+	Title             string    `json:"title"`
+	URL               string    `json:"url"`
+	Labels            []string  `json:"labels"`
+	Assignees         []string  `json:"assignees"`
+	AuthorAssociation string    `json:"authorAssociation"`
+	UpdatedAt         time.Time `json:"updatedAt"`
+	Dispatchable      bool      `json:"dispatchable"`
+	Note              string    `json:"note,omitempty"` // why it would not dispatch once ready
+	Assessing         bool      `json:"assessing"`
+	AssessLink        string    `json:"assessLink,omitempty"`
+}
+
+func backlogIssue(is Issue) BacklogIssue {
+	b := BacklogIssue{Number: is.Number, Title: is.Title, URL: is.HTMLURL, AuthorAssociation: is.AuthorAssociation,
+		UpdatedAt: is.UpdatedAt, Labels: []string{}, Assignees: []string{}}
+	for _, l := range is.Labels {
+		b.Labels = append(b.Labels, l.Name)
+	}
+	for _, u := range is.Assignees {
+		b.Assignees = append(b.Assignees, u.Login)
+	}
+	var notes []string
+	if !trustedAssociations[is.AuthorAssociation] {
+		notes = append(notes, "filed by a non-member, the factory will not dispatch it")
+	}
+	if len(b.Assignees) > 0 {
+		notes = append(notes, "assigned to "+strings.Join(b.Assignees, ", ")+", the factory skips assigned issues")
+	}
+	b.Dispatchable, b.Note = len(notes) == 0, strings.Join(notes, "; ")
+	return b
+}
+
 // RepoQueue is the label-based queue of one repo.
 type RepoQueue struct {
-	Name       string     `json:"name"`
-	Path       string     `json:"path"`
-	Label      string     `json:"label"`
-	Provider   string     `json:"provider,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	Ready      []IssueRef `json:"ready"`
-	InProgress []IssueRef `json:"inProgress"`
-	Blocked    []IssueRef `json:"blocked"`
-	Error      string     `json:"error,omitempty"`
+	Name       string         `json:"name"`
+	Path       string         `json:"path"`
+	Label      string         `json:"label"`
+	Provider   string         `json:"provider,omitempty"`
+	Model      string         `json:"model,omitempty"`
+	Ready      []IssueRef     `json:"ready"`
+	InProgress []IssueRef     `json:"inProgress"`
+	Blocked    []IssueRef     `json:"blocked"`
+	Backlog    []BacklogIssue `json:"backlog"`
+	Error      string         `json:"error,omitempty"`
 }
 
 // Limits are the configured dispatch limits plus current usage of them.
@@ -163,6 +201,7 @@ type State struct {
 	Limits      Limits       `json:"limits"`
 	Stats       Stats        `json:"stats"`
 	Errors      []string     `json:"errors"`
+	Actions     bool         `json:"actions"` // the live server accepts mark-ready and answer requests
 }
 
 const maxThreads = 50
@@ -184,25 +223,49 @@ func (f *Factory) BuildState(ctx context.Context) State {
 	if st.Providers, err = LoadProviders(f.T3Home); err != nil {
 		st.Errors = append(st.Errors, "providers: "+err.Error())
 	}
-	for _, r := range f.Config.Repos {
-		ts, err := f.Threads(ctx, r.Path)
-		if err != nil {
-			st.Errors = append(st.Errors, r.Name+": "+err.Error())
+	// Repos are fetched concurrently; results keep config order.
+	repos := f.Config.Repos
+	type fetched struct {
+		threads []Thread
+		terr    error
+		issues  []Issue
+		ierr    error
+	}
+	res := make([]fetched, len(repos))
+	var wg sync.WaitGroup
+	for i, r := range repos {
+		wg.Add(1)
+		go func(i int, r Repo) {
+			defer wg.Done()
+			res[i].threads, res[i].terr = f.Threads(ctx, r.Path)
+			res[i].issues, res[i].ierr = f.openIssues(ctx, r)
+		}(i, r)
+	}
+	wg.Wait()
+	for i, r := range repos {
+		if res[i].terr != nil {
+			st.Errors = append(st.Errors, r.Name+": "+res[i].terr.Error())
 		}
-		for _, t := range ts {
-			tv := ThreadView{Thread: t, Repo: r.Name, Factory: t.IsFactory(), Active: t.IsActive()}
+		assessing := map[int]string{}
+		for _, t := range res[i].threads {
+			tv := ThreadView{Thread: t, Repo: r.Name, Factory: t.IsFactory(), Assess: t.IsAssess(), Active: t.IsActive()}
 			if tv.Factory && tv.Active {
 				st.Limits.ActiveFactoryThreads++
+			}
+			if tv.Assess && tv.Active {
+				if n, ok := assessNumber(t.Title, r.Name); ok {
+					assessing[n] = t.Link
+				}
 			}
 			st.Stats.add(tv, st.GeneratedAt)
 			st.Threads = append(st.Threads, tv)
 		}
-		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: r.Provider, Model: r.Model, Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}}
-		issues, err := f.Issues(ctx, r, "")
-		if err != nil {
-			q.Error = err.Error()
+		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: r.Provider, Model: r.Model,
+			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Backlog: []BacklogIssue{}}
+		if res[i].ierr != nil {
+			q.Error = res[i].ierr.Error()
 		}
-		for _, is := range issues {
+		for _, is := range res[i].issues {
 			if is.PullRequest != nil {
 				continue
 			}
@@ -214,6 +277,10 @@ func (f *Factory) BuildState(ctx context.Context) State {
 				q.InProgress = append(q.InProgress, ref)
 			case is.has(r.Label):
 				q.Ready = append(q.Ready, ref)
+			default:
+				b := backlogIssue(is)
+				b.AssessLink, b.Assessing = assessing[is.Number]
+				q.Backlog = append(q.Backlog, b)
 			}
 		}
 		st.Repos = append(st.Repos, q)

@@ -1,0 +1,189 @@
+package factory
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+	"unicode/utf8"
+)
+
+// issueTTL is longer than the state cache because issue lists cost one GitHub API call per page
+// per repo, and the dashboard polls every few seconds.
+const issueTTL = 60 * time.Second
+
+type issueEntry struct {
+	at     time.Time
+	issues []Issue
+}
+
+// openIssues returns the repo's open issues, cached for issueTTL. Errors are not cached.
+func (f *Factory) openIssues(ctx context.Context, r Repo) ([]Issue, error) {
+	f.imu.Lock()
+	e, ok := f.icache[r.Name]
+	f.imu.Unlock()
+	if ok && time.Since(e.at) < issueTTL {
+		return e.issues, nil
+	}
+	is, err := f.Issues(ctx, r, "")
+	if err != nil {
+		return nil, err
+	}
+	f.imu.Lock()
+	if f.icache == nil {
+		f.icache = map[string]issueEntry{}
+	}
+	f.icache[r.Name] = issueEntry{time.Now(), is}
+	f.imu.Unlock()
+	return is, nil
+}
+
+// InvalidateIssues drops cached issue lists (after a tick or an action changed labels).
+func (f *Factory) InvalidateIssues() {
+	f.imu.Lock()
+	f.icache = nil
+	f.imu.Unlock()
+}
+
+// assessNumber extracts N from "[ergasterion:assess] owner/name#N: title" for the given repo.
+func assessNumber(title, repo string) (int, bool) {
+	rest, ok := strings.CutPrefix(title, AssessPrefix+" "+repo+"#")
+	if !ok {
+		return 0, false
+	}
+	num, _, _ := strings.Cut(rest, ":")
+	n, err := strconv.Atoi(num)
+	return n, err == nil
+}
+
+// InputError is a request the caller should fix; the server answers it with 400.
+type InputError string
+
+func (e InputError) Error() string { return string(e) }
+
+const maxAnswer = 20000 // characters
+
+// target validates that repo is active and number is one of its open issues, using the cached list.
+func (f *Factory) target(ctx context.Context, repo string, number int) (Repo, Issue, error) {
+	var r Repo
+	found := false
+	for _, c := range f.Config.Repos {
+		if c.Name == repo {
+			r, found = c, true
+		}
+	}
+	if !found {
+		return r, Issue{}, InputError(fmt.Sprintf("%q is not an active repo: reload the dashboard, or run `ergasterion repo add <path>`", repo))
+	}
+	if number <= 0 {
+		return r, Issue{}, InputError("number must be a positive issue number")
+	}
+	issues, err := f.openIssues(ctx, r)
+	if err != nil {
+		return r, Issue{}, fmt.Errorf("cannot list issues for %s (%v): run `gh auth status`, then retry", repo, err)
+	}
+	for _, is := range issues {
+		if is.Number == number && is.PullRequest == nil {
+			return r, is, nil
+		}
+	}
+	return r, Issue{}, InputError(fmt.Sprintf("%s#%d is not an open issue: it may have been closed; reload the dashboard", repo, number))
+}
+
+// MarkReady adds the repo's ready label to an open issue so the next tick can dispatch it.
+func (f *Factory) MarkReady(ctx context.Context, repo string, number int) error {
+	r, _, err := f.target(ctx, repo, number)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Run(ctx, "", "", f.GH, "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", r.Label); err != nil {
+		return fmt.Errorf("could not add %s (%v): check `gh auth status` and retry", r.Label, err)
+	}
+	return nil
+}
+
+// Answer posts text as a comment on the issue (skipped when text is blank) and starts an
+// assessment thread that decides whether the issue is now ready. It returns the new thread.
+func (f *Factory) Answer(ctx context.Context, repo string, number int, text string) (Started, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > maxAnswer {
+		return Started{}, InputError(fmt.Sprintf("answer is longer than %d characters: shorten it", maxAnswer))
+	}
+	r, is, err := f.target(ctx, repo, number)
+	if err != nil {
+		return Started{}, err
+	}
+	num := strconv.Itoa(number)
+	if text != "" {
+		// The body goes on stdin so nothing the user typed ever becomes an argument.
+		if _, err := f.Run(ctx, "", text, f.GH, "issue", "comment", num, "-R", r.Name, "--body-file", "-"); err != nil {
+			return Started{}, fmt.Errorf("could not post the answer (%v): nothing was changed; retry", err)
+		}
+	}
+	s, err := f.startAssess(ctx, r, is)
+	if err != nil {
+		if text != "" {
+			return Started{}, fmt.Errorf("answer posted, assessment could not start: %v; retry with Reassess", err)
+		}
+		return Started{}, fmt.Errorf("assessment could not start: %v; run `ergasterion doctor`, then retry", err)
+	}
+	return s, nil
+}
+
+// Started is a thread `t3 thread start --json` reported; Link is empty if t3 did not print one.
+type Started struct {
+	ThreadID string `json:"threadId"`
+	Link     string `json:"link"`
+}
+
+func (f *Factory) startAssess(ctx context.Context, r Repo, is Issue) (Started, error) {
+	var b strings.Builder
+	if err := assessTmpl.Execute(&b, map[string]any{"Repo": r.Name, "Number": is.Number, "Label": r.Label}); err != nil {
+		return Started{}, err
+	}
+	// No --worktree: the assessor writes no code.
+	args := []string{"thread", "start", r.Path, "-", "--title", fmt.Sprintf("%s %s#%d: %s", AssessPrefix, r.Name, is.Number, is.Title), "--json"}
+	if r.Provider != "" {
+		args = append(args, "--provider", r.Provider, "--model", r.Model)
+	}
+	out, err := f.Run(ctx, r.Path, b.String(), f.T3, args...)
+	if err != nil {
+		return Started{}, err
+	}
+	var s Started
+	_ = json.Unmarshal(out, &s)
+	s.ThreadID = threadID(out)
+	return s, nil
+}
+
+//go:embed assess.tmpl
+var assessText string
+
+var assessTmpl = template.Must(template.New("assess").Parse(assessText))
+
+// loopbackHost reports whether a Host header names this machine: 127.0.0.1, localhost, or [::1].
+func loopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	return host == "127.0.0.1" || host == "::1" || strings.EqualFold(host, "localhost")
+}
+
+// loopbackAddr reports whether a listen address binds only to loopback.
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}

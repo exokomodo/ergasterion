@@ -78,14 +78,26 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 
 ## Dashboard
 
-`ergasterion run` and `ergasterion serve` serve the dashboard at `addr`. The page polls `/api/state` every five seconds, and the server caches state for ten seconds so polling does not hit GitHub on every request. `/api/state` returns the same data as JSON.
+`ergasterion run` and `ergasterion serve` serve the dashboard at `addr`. The page polls `/api/state` every five seconds. The server caches state for ten seconds and each repo's issue list for sixty seconds, so polling stays well inside GitHub's API rate limit. Issue lists are refetched right after a tick and after any dashboard action. `/api/state` returns the same data as JSON.
 
-The page has four tabs, and the selected one is kept in the URL hash (`#work`, `#queue`, `#metrics`, `#repos`):
+The page has five tabs, and the selected one is kept in the URL hash (`#work`, `#queue`, `#backlog`, `#metrics`, `#repos`):
 
-- **Work**: a "Needs attention" block (blocked issues, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, and other threads in a collapsed list.
+- **Work**: a "Needs attention" block (blocked issues, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, running assessments under "Assessing", and other threads in a collapsed list.
 - **Queue**: ready, in-progress, and blocked issues for each repo that has any. Idle repos are listed on one line.
+- **Backlog**: every open issue that has none of the ready, `in-progress`, or `blocked` labels, grouped by repo, with a filter box and a "Hide epics" switch. An issue that the factory would skip even once it is ready (filed by someone outside the repository, or assigned to someone) says so on its row.
 - **Metrics**: counts of active, queued, in-progress, blocked, completed, and failed work, one usage gauge per provider usage window with the usage ceiling marked, and factory threads by status and by repo.
 - **Repos**: the active repos, their settings, and the dispatch limits.
+
+### Backlog actions
+
+Each backlog row has two buttons.
+
+- **Mark ready** adds the repo's readiness label to the issue. The next tick dispatches it if it passes the rules in [Readiness and trust](#readiness-and-trust).
+- **Answer** opens a text box for your answer to the issue's open question. **Send to factory** posts the text as a comment on the issue and starts an assessment. **Reassess without a comment** starts an assessment without posting anything.
+
+An assessment is a T3 thread titled `[ergasterion:assess] owner/name#N: <title>`, started in the repo's checkout without a worktree. It writes no code and opens no pull request. It reads the issue and its comments, gives weight only to the owner, members, and collaborators, and decides whether the issue is safe for an agent to implement and merge on its own: every design question answered, nothing blocking it outside the repo, small enough for one pull request, verifiable by tests, and not a risky security or data change. If so, it comments with the settled scope and acceptance criteria and adds the readiness label. If not, it comments with the questions that remain. Assessment threads do not count against `maxConcurrent` or the factory thread metrics.
+
+The actions are POST endpoints (`/api/ready` and `/api/answer`) and are protected against requests from other websites open in your browser. Every request must have a `Host` of `127.0.0.1`, `localhost`, or `[::1]`, which blocks DNS rebinding and applies to the page and `/api/state` too. Requests that change anything must also be a POST with `Content-Type: application/json`, carry an `X-Ergasterion: 1` header, and have no `Origin` or one that matches the dashboard itself. The server sends no CORS headers, so a browser will not let another site send such a request. If `addr` is not a loopback address, the actions are turned off and the buttons are hidden. The static snapshot from `ergasterion dashboard` shows the backlog without buttons.
 
 The dashboard covers threads in active repos only, because `t3` has no command to list projects. It reads the local T3 installation only, so threads in linked T3 environments do not appear.
 

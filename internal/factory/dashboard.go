@@ -5,8 +5,11 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,7 +47,99 @@ func NewServer(f *Factory) *Server {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(dashboardHTML)
 	})
+	s.mux.HandleFunc("POST /api/ready", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		err := s.f.MarkReady(ctx, req.Repo, req.Number)
+		return map[string]any{"message": "labeled ready, dispatches on the next tick"}, err
+	}))
+	s.mux.HandleFunc("POST /api/answer", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		st, err := s.f.Answer(ctx, req.Repo, req.Number, req.Text)
+		msg := "answer posted, assessment started"
+		if strings.TrimSpace(req.Text) == "" {
+			msg = "assessment started"
+		}
+		return map[string]any{"message": msg, "thread": st.ThreadID, "link": st.Link}, err
+	}))
 	return s
+}
+
+const maxBody = 256 << 10 // fits maxAnswer characters even when every one is JSON-escaped
+
+type actionReq struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// action parses the request, runs do, and reports the result. Requests have already passed guard.
+func (s *Server) action(do func(context.Context, actionReq) (map[string]any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req actionReq
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": `request body must be JSON like {"repo":"owner/name","number":1,"text":"..."} under 256 KiB: ` + err.Error()})
+			return
+		}
+		// Finish the action even if the browser goes away, so a comment is never posted without its follow-up.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+		defer cancel()
+		// s.mu serializes actions with each other and with SetConfig; the caches are dropped either way.
+		s.mu.Lock()
+		out, err := do(ctx, req)
+		s.at = time.Time{}
+		s.f.InvalidateIssues()
+		s.mu.Unlock()
+		var bad InputError
+		switch {
+		case errors.As(err, &bad):
+			writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		case err != nil:
+			writeJSON(w, 502, map[string]any{"ok": false, "error": err.Error()})
+		default:
+			out["ok"] = true
+			writeJSON(w, 200, out)
+		}
+	}
+}
+
+// guard rejects requests a web page on another origin could forge. The server binds to loopback,
+// but any site open in the browser can still send requests to it, so every state change requires
+// a JSON POST with a custom header (forcing a CORS preflight that is never answered), a same-origin
+// or absent Origin, and a loopback Host (which also blocks DNS rebinding, for GETs too).
+func (s *Server) guard(r *http.Request) string {
+	if !loopbackHost(r.Host) {
+		return "forbidden: open the dashboard at http://127.0.0.1 or http://localhost"
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return ""
+	}
+	if r.Method != http.MethodPost {
+		return "forbidden: only POST changes state"
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		return "forbidden: Content-Type must be application/json"
+	}
+	if r.Header.Get("X-Ergasterion") != "1" {
+		return "forbidden: missing X-Ergasterion header"
+	}
+	scheme := "http://"
+	if r.TLS != nil {
+		scheme = "https://"
+	}
+	if o := r.Header.Get("Origin"); o != "" && o != scheme+r.Host {
+		return "forbidden: cross-origin request"
+	}
+	s.mu.Lock()
+	addr := s.f.Config.Addr
+	s.mu.Unlock()
+	if !loopbackAddr(addr) {
+		return "actions are only available when bound to loopback: set addr to 127.0.0.1:<port> in the config"
+	}
+	return ""
 }
 
 // SetConfig swaps the config, so repos added or removed while running take effect.
@@ -54,7 +149,13 @@ func (s *Server) SetConfig(c *Config) {
 	s.f.Config, s.at = c, time.Time{}
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if why := s.guard(r); why != "" {
+		http.Error(w, why, http.StatusForbidden)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
 
 // State returns cached state, rebuilding it when older than cacheTTL.
 func (s *Server) State(ctx context.Context) State {
@@ -65,15 +166,17 @@ func (s *Server) State(ctx context.Context) State {
 		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 		s.state, s.at = s.f.BuildState(bctx), time.Now()
+		s.state.Actions = loopbackAddr(s.f.Config.Addr)
 	}
 	return s.state
 }
 
-// Invalidate forces the next State call to rebuild (used after a tick).
+// Invalidate forces the next State call to rebuild with fresh issues (used after a tick).
 func (s *Server) Invalidate() {
 	s.mu.Lock()
 	s.at = time.Time{}
 	s.mu.Unlock()
+	s.f.InvalidateIssues()
 }
 
 // WriteSnapshot writes a self-contained dashboard with st embedded, so it needs no server.

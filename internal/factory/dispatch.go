@@ -51,6 +51,9 @@ type Factory struct {
 
 	mu   sync.Mutex
 	last *TickResult
+
+	imu    sync.Mutex
+	icache map[string]issueEntry // open issues by repo name, see openIssues
 }
 
 // FindT3 locates the t3 binary.
@@ -101,6 +104,7 @@ type Issue struct {
 	State             string           `json:"state"`
 	HTMLURL           string           `json:"html_url"`
 	CreatedAt         time.Time        `json:"created_at"`
+	UpdatedAt         time.Time        `json:"updated_at"`
 	Labels            []Label          `json:"labels"`
 	Assignees         []User           `json:"assignees"`
 	User              User             `json:"user"`
@@ -134,13 +138,20 @@ type Thread struct {
 	UpdatedAt            string          `json:"updatedAt"`
 }
 
-// TitlePrefix marks threads the factory started.
-const TitlePrefix = "[ergasterion]"
+// TitlePrefix marks threads the factory started. AssessPrefix marks triage threads started from
+// the dashboard; it deliberately does not match TitlePrefix, so assessments never take dispatch slots.
+const (
+	TitlePrefix  = "[ergasterion]"
+	AssessPrefix = "[ergasterion:assess]"
+)
 
 var activeStatus = map[string]bool{"preparing": true, "queued": true, "starting": true, "running": true, "waiting": true}
 
 // IsFactory reports whether the factory started this thread.
 func (t Thread) IsFactory() bool { return strings.HasPrefix(t.Title, TitlePrefix) }
+
+// IsAssess reports whether the thread is a dashboard-started assessment.
+func (t Thread) IsAssess() bool { return strings.HasPrefix(t.Title, AssessPrefix) }
 
 // IsActive reports whether the thread is still doing or waiting on work.
 func (t Thread) IsActive() bool { return activeStatus[t.Status] }
@@ -206,16 +217,27 @@ func (f *Factory) ghJSON(ctx context.Context, v any, args ...string) error {
 	return json.Unmarshal(out, v)
 }
 
-// Issues lists open issues for a repo, optionally filtered by one label. PRs are included; callers filter.
+// Issues lists all open issues for a repo, optionally filtered by one label. PRs are included; callers filter.
 func (f *Factory) Issues(ctx context.Context, r Repo, label string) ([]Issue, error) {
 	q := url.Values{"state": {"open"}, "per_page": {"100"}}
 	if label != "" {
 		q.Set("labels", label)
 	}
-	// ponytail: first page only (100 issues); add --paginate --slurp if a repo ever has more open.
+	out, err := f.Run(ctx, "", "", f.GH, "api", "repos/"+r.Name+"/issues?"+q.Encode(), "--paginate")
+	if err != nil {
+		return nil, err
+	}
+	// --paginate prints one JSON array per page, back to back.
 	var issues []Issue
-	err := f.ghJSON(ctx, &issues, "api", "repos/"+r.Name+"/issues?"+q.Encode())
-	return issues, err
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var page []Issue
+		if err := dec.Decode(&page); err != nil {
+			return nil, fmt.Errorf("gh api returned unexpected issue output (%v): check `gh api repos/%s/issues` by hand", err, r.Name)
+		}
+		issues = append(issues, page...)
+	}
+	return issues, nil
 }
 
 // Threads lists the T3 threads of the project at path.

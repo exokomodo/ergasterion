@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 // fakeRun records calls and answers them from a handler keyed on the joined command line.
 type fakeRun struct {
+	mu      sync.Mutex
 	calls   []string
 	stdin   []string
 	respond func(cmd string) (string, error)
@@ -23,8 +25,10 @@ type fakeRun struct {
 
 func (f *fakeRun) run(_ context.Context, _ string, stdin string, name string, args ...string) ([]byte, error) {
 	cmd := filepath.Base(name) + " " + strings.Join(args, " ")
+	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	f.stdin = append(f.stdin, stdin)
+	f.mu.Unlock()
 	if f.respond == nil {
 		return nil, nil
 	}
@@ -33,6 +37,8 @@ func (f *fakeRun) run(_ context.Context, _ string, stdin string, name string, ar
 }
 
 func (f *fakeRun) called(prefix string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var hits []string
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, prefix) {
@@ -297,7 +303,7 @@ func TestStateHandlerAndSnapshot(t *testing.T) {
 	writeProvider(t, f, "cursor", 42)
 	srv := NewServer(f)
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/api/state", nil))
+	srv.ServeHTTP(rec, local("GET", "/api/state", ""))
 	if rec.Code != 200 {
 		t.Fatalf("status %d", rec.Code)
 	}
@@ -316,7 +322,7 @@ func TestStateHandlerAndSnapshot(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	srv.ServeHTTP(rec, local("GET", "/", ""))
 	if !strings.Contains(rec.Body.String(), "/api/state") {
 		t.Fatal("index should poll /api/state")
 	}
