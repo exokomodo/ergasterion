@@ -281,6 +281,14 @@ func serve(ctx context.Context, f *factory.Factory, tick bool) error {
 
 func doTick(ctx context.Context, f *factory.Factory, srv *factory.Server) {
 	fmt.Println("tick", time.Now().Format(time.RFC3339))
+	// Reload so `repo add` and `repo remove` apply without a restart.
+	if path, err := factory.ConfigPath(); err == nil {
+		if cfg, err := factory.LoadConfig(path); err == nil {
+			srv.SetConfig(cfg)
+		} else {
+			fmt.Fprintln(os.Stderr, "config reload failed, keeping the previous one:", err)
+		}
+	}
 	if _, err := f.Tick(ctx, false); err != nil {
 		fmt.Fprintln(os.Stderr, "tick error:", err)
 	}

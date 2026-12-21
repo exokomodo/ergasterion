@@ -47,6 +47,13 @@ func NewServer(f *Factory) *Server {
 	return s
 }
 
+// SetConfig swaps the config, so repos added or removed while running take effect.
+func (s *Server) SetConfig(c *Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.f.Config, s.at = c, time.Time{}
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 // State returns cached state, rebuilding it when older than cacheTTL.
