@@ -178,13 +178,17 @@ function attention(st, now) {
 }
 
 function work(st, now, att) {
-  const fac = (st.threads || []).filter(t => t.factory), active = fac.filter(t => t.active);
+  const L = st.limits, fac = (st.threads || []).filter(t => t.factory), active = fac.filter(t => t.active);
+  const working = active.filter(t => t.status !== "waiting"), waiting = active.filter(t => t.status === "waiting");
   const done = fac.filter(t => !t.active).slice(0, 15), assess = (st.threads || []).filter(t => t.assess && t.active);
   const other = (st.threads || []).filter(t => !t.factory && !(t.assess && t.active));
   return [
     att.length ? el("div", { class: "card attention" }, el("h3", {}, "Needs attention"), el("ul", {}, att.map(i => el("li", {}, i)))) : null,
-    el("h2", {}, `Active (${active.length} of ${st.limits.maxConcurrent})`),
-    active.length ? el("div", { class: "list" }, active.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads running."),
+    el("h2", {}, `Working (${L.working} of ${L.maxConcurrent})`),
+    el("p", { class: "muted small" }, `${L.working + L.waiting} of ${L.maxActive} total. Waiting agents hold no working slot but resume when CI fails or the merge queue rejects their PR.`),
+    working.length ? el("div", { class: "list" }, working.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads working."),
+    el("h2", {}, `Waiting on CI or input (${L.waiting})`),
+    waiting.length ? el("div", { class: "list" }, waiting.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads waiting."),
     el("h2", {}, "Recently finished"),
     done.length ? el("div", { class: "list" }, done.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "Nothing finished yet."),
     ...(assess.length ? [el("h2", {}, `Assessing (${assess.length})`), el("div", { class: "list" }, assess.map(t => threadRow(t, now)))] : []),
@@ -211,7 +215,7 @@ function heldRow(r, i, actions) {
 // optimistic list (ui.order.local) is shown; a poll never redraws it mid-drag (see renderQueue and poll).
 const qref = e => `${e.repo}#${e.number}`;
 function orderSection(st, actions) {
-  const o = ui.order, q = o.local || st.queue || [], L = st.limits, free = Math.max(0, L.maxConcurrent - L.activeFactoryThreads);
+  const o = ui.order, q = o.local || st.queue || [], L = st.limits, free = L.freeSlots || 0;
   const off = c => c || o.busy ? "true" : null;
   const rows = q.map((e, i) => {
     const k = qref(e), mv = (text, label, at, to) => btn(text, () => moveTo(k, to), { "aria-label": `${label} ${k}${text === "Top" ? " to the top" : ""}`, "aria-disabled": off(at), "data-focus": `${text}:${k}` });
@@ -226,7 +230,8 @@ function orderSection(st, actions) {
   });
   return [el("h2", { id: "dq-h", style: "margin-top:.75rem" }, `Dispatch order (${q.length})`),
     el("p", { class: "muted small" }, "Agents take issues from the top. " + (actions ? "Drag to reorder, or use the buttons. " : "") + "Issues you have not placed are taken in turn across repos, oldest first."),
-    q.length ? el("p", { class: "muted small" }, `${free} free slot${free === 1 ? "" : "s"}; issues marked next dispatch on the next tick.`) : null,
+    q.length ? el("p", { class: "muted small" }, `${free} free slot${free === 1 ? "" : "s"}` + (free ? "; issues marked next dispatch on the next tick." :
+      `: the ${L.binding === "total" ? `total limit (${L.maxActive})` : `working limit (${L.maxConcurrent})`} is reached.`)) : null,
     q.length ? el("ol", { class: "dq", "aria-labelledby": "dq-h" }, rows) : el("p", { class: "muted" }, "Nothing ready to dispatch."),
     o.busy ? el("p", { class: "muted small" }, "Saving order...") : null,
     o.err ? el("p", { class: "small st st-bad" }, "✕ Order not saved: " + o.err) : null,
@@ -441,7 +446,9 @@ function metrics(st, now) {
   const quiet = [gd.noData.length ? `No usage data: ${gd.noData.join(", ")}.` : "", gd.disabled.length ? `Disabled: ${gd.disabled.join(", ")}.` : ""].filter(Boolean).join(" ");
   return [
     el("div", { class: "tiles" },
-      tile(`${L.activeFactoryThreads} / ${L.maxConcurrent}`, "Active agents"),
+      tile(`${L.working} / ${L.maxConcurrent}`, "Working"),
+      tile(L.waiting, "Waiting on CI or input"),
+      tile(`${L.working + L.waiting} / ${L.maxActive}`, "Total, of the total limit"),
       tile(sum(repos, r => r.ready.length), "Ready to dispatch"),
       tile(sum(repos, r => (r.held || []).length), "Held"),
       tile(sum(repos, r => r.inProgress.length), "In progress"),
@@ -512,7 +519,7 @@ function reposTab(st, now) {
         el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
         [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))), actions ? newIssueRow(r) : null])))) : el("p", { class: "muted" }, "No active repos."),
     el("h2", {}, "Limits"),
-    el("p", {}, `At most ${L.maxConcurrent} concurrent factory threads. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
+    el("p", {}, `At most ${L.maxConcurrent} working factory threads, and ${L.maxActive} in total counting those waiting on CI or input. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
     el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
     t ? el("details", { "data-key": "tick" }, el("summary", {}, `Last tick ${ago(t.at, now)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched`),
       el("pre", {}, (t.lines || []).join("\n") || "No output.")) : el("p", { class: "muted" }, "No tick recorded yet."),
@@ -523,7 +530,7 @@ function render(st) {
   last = st;
   const now = Date.parse(st.generatedAt) || Date.now(), L = st.limits, repos = st.repos || [], t = st.lastTick, att = attention(st, now);
   const ready = sum(repos, r => r.ready.length);
-  document.getElementById("summary").textContent = `${L.activeFactoryThreads} of ${L.maxConcurrent} agents running, ${ready} queued, ${sum(repos, r => (r.held || []).length)} held, ` +
+  document.getElementById("summary").textContent = `${L.working} working, ${L.waiting} waiting on CI, ${ready} queued, ${sum(repos, r => (r.held || []).length)} held, ` +
     `${sum(repos, r => r.blocked.length)} blocked, ` + (t ? `last tick ${ago(t.at, Date.now())}` : "no tick yet") +
     (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
   const open = new Set([...document.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));

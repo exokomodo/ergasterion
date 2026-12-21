@@ -150,10 +150,10 @@ type RepoQueue struct {
 
 // Limits are the configured dispatch limits plus current usage of them.
 type Limits struct {
-	MaxConcurrent        int     `json:"maxConcurrent"`
+	Capacity
 	UsageCeilingPercent  float64 `json:"usageCeilingPercent"`
 	TickInterval         string  `json:"tickInterval"`
-	ActiveFactoryThreads int     `json:"activeFactoryThreads"`
+	ActiveFactoryThreads int     `json:"activeFactoryThreads"` // working + waiting
 }
 
 // Stats summarizes factory threads in active repos. Completion time is approximated by the
@@ -215,7 +215,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 	st := State{
 		GeneratedAt: time.Now().UTC(),
 		LastTick:    f.LastTick(),
-		Limits:      Limits{MaxConcurrent: f.Config.MaxConcurrent, UsageCeilingPercent: f.Config.UsageCeilingPercent, TickInterval: f.Config.TickInterval},
+		Limits:      Limits{UsageCeilingPercent: f.Config.UsageCeilingPercent, TickInterval: f.Config.TickInterval},
 		Threads:     []ThreadView{},
 		Repos:       []RepoQueue{},
 		Errors:      []string{},
@@ -263,7 +263,11 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		for _, t := range res[i].threads {
 			tv := ThreadView{Thread: t, Repo: r.Name, Factory: t.IsFactory(), Assess: t.IsAssess(), Active: t.IsActive()}
 			if tv.Factory && tv.Active {
-				st.Limits.ActiveFactoryThreads++
+				if t.IsWaiting() {
+					st.Limits.Waiting++
+				} else {
+					st.Limits.Working++
+				}
 			}
 			if tv.Assess && tv.Active {
 				if n, ok := assessNumber(t.Title, r.Name); ok {
@@ -303,7 +307,9 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		}
 		st.Repos = append(st.Repos, q)
 	}
-	// The same ordering the tick uses, so the dashboard shows exactly what dispatch will take.
+	// The same limits and ordering the tick uses, so the dashboard shows exactly what dispatch will take.
+	st.Limits.Capacity = f.Config.Capacity(st.Limits.Working, st.Limits.Waiting)
+	st.Limits.ActiveFactoryThreads = st.Limits.Working + st.Limits.Waiting
 	saved, oerr := f.loadOrder()
 	if oerr != nil {
 		st.Errors = append(st.Errors, oerr.Error())

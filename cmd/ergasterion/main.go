@@ -35,6 +35,12 @@ Usage:
   ergasterion serve                        serve the dashboard only
   ergasterion dashboard [-o FILE]          write a static HTML snapshot (stdout by default)
 
+Limits: at most maxConcurrent agents may be working (building and testing), and
+at most maxActive in total, counting agents idle while their PR waits on checks,
+the merge queue, or input. maxActive defaults to twice maxConcurrent. Waiting
+agents resume when checks fail, so working agents can briefly exceed
+maxConcurrent, up to maxActive; lower maxActive if memory runs short.
+
 Config: $ERGASTERION_CONFIG or <user config dir>/ergasterion/config.json
 Start with: ergasterion doctor, then ergasterion repo add <path>, then ergasterion tick --dry-run
 `

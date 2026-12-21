@@ -146,6 +146,8 @@ const (
 	AssessPrefix = "[ergasterion:assess]"
 )
 
+// activeStatus is every status that holds a slot; "waiting" (on CI, the merge queue, or input) counts
+// toward maxActive only, the rest are working and count toward maxConcurrent too.
 var activeStatus = map[string]bool{"preparing": true, "queued": true, "starting": true, "running": true, "waiting": true}
 
 // IsFactory reports whether the factory started this thread.
@@ -156,6 +158,9 @@ func (t Thread) IsAssess() bool { return strings.HasPrefix(t.Title, AssessPrefix
 
 // IsActive reports whether the thread is still doing or waiting on work.
 func (t Thread) IsActive() bool { return activeStatus[t.Status] }
+
+// IsWaiting reports whether an active thread is idle, waiting on CI, the merge queue, or input.
+func (t Thread) IsWaiting() bool { return t.Status == "waiting" }
 
 const (
 	labelInProgress = "in-progress"
@@ -290,7 +295,7 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 		say("warning: cannot read provider usage (%v); usage ceiling not enforced", perr)
 	}
 
-	active := 0
+	working, waiting := 0, 0
 	var cands []candidate
 	for _, r := range f.Config.Repos {
 		threads, err := f.Threads(ctx, r.Path)
@@ -300,7 +305,11 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 		}
 		for _, t := range threads {
 			if t.IsFactory() && t.IsActive() {
-				active++
+				if t.IsWaiting() {
+					waiting++
+				} else {
+					working++
+				}
 			}
 		}
 		if why := overCeiling(providers, r.Provider, f.Config.UsageCeilingPercent); why != "" {
@@ -326,8 +335,8 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 		say("warning: %v", oerr)
 	}
 
-	slots := f.Config.MaxConcurrent - active
-	say("%d factory thread(s) active, limit %d, %d eligible issue(s)", active, f.Config.MaxConcurrent, len(cands))
+	cp := f.Config.Capacity(working, waiting)
+	say("%d working, %d waiting on CI or input, limits %d working / %d total, %d eligible issue(s)", working, waiting, cp.MaxConcurrent, cp.MaxActive, len(cands))
 	for _, c := range orderQueue(cands, saved, f.Config.Repos) {
 		ref := fmt.Sprintf("%s#%d", c.repo.Name, c.issue.Number)
 		// Held issues take no slot and do not stop later ones; they dispatch once their blockers resolve.
@@ -335,23 +344,26 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 			say("hold %s: waiting on %s", ref, describe(bs))
 			continue
 		}
-		if slots <= 0 {
-			say("defer %s: concurrency cap (%d) reached", ref, f.Config.MaxConcurrent)
+		if cp.FreeSlots <= 0 {
+			lim := cp.MaxConcurrent
+			if cp.Binding == "total" {
+				lim = cp.MaxActive
+			}
+			say("defer %s: %s limit (%d) reached", ref, cp.Binding, lim)
 			continue
 		}
 		if dryRun {
 			say("would dispatch %s: %s", ref, c.issue.Title)
-			slots--
-			continue
-		}
-		id, err := f.dispatch(ctx, c.repo, c.issue)
-		if err != nil {
+		} else if id, err := f.dispatch(ctx, c.repo, c.issue); err != nil {
 			say("failed %s: %v", ref, err)
 			continue
+		} else {
+			say("dispatched %s: thread %s", ref, id)
+			res.Dispatched++
 		}
-		say("dispatched %s: thread %s", ref, id)
-		res.Dispatched++
-		slots--
+		// A new thread starts out working.
+		working++
+		cp = f.Config.Capacity(working, waiting)
 	}
 	return res, nil
 }

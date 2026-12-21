@@ -99,7 +99,7 @@ func TestTickDispatchesInSavedOrderUnderCap(t *testing.T) {
 		t.Fatalf("starts = %v, want %v\n%s", started(fr), want, out)
 	}
 	for _, ref := range []string{"o/s#4", "o/r#2"} {
-		if !strings.Contains(out.String(), "defer "+ref+": concurrency cap") {
+		if !strings.Contains(out.String(), "defer "+ref+": working limit (3) reached") {
 			t.Fatalf("%s should be deferred:\n%s", ref, out)
 		}
 	}

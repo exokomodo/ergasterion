@@ -23,10 +23,43 @@ type Repo struct {
 // Config is the persisted factory configuration.
 type Config struct {
 	Repos               []Repo  `json:"repos"`
-	MaxConcurrent       int     `json:"maxConcurrent"`
+	MaxConcurrent       int     `json:"maxConcurrent"`       // limit on working threads
+	MaxActive           int     `json:"maxActive,omitempty"` // limit on working plus waiting threads; 0 means 2 * MaxConcurrent
 	UsageCeilingPercent float64 `json:"usageCeilingPercent"`
 	TickInterval        string  `json:"tickInterval"`
 	Addr                string  `json:"addr"`
+}
+
+// Capacity is the two-limit dispatch decision. Working threads (preparing, queued, starting,
+// running) count against MaxConcurrent; working plus waiting threads count against MaxActive.
+// Binding names the limit that leaves fewer free slots: "working" or "total".
+type Capacity struct {
+	Working       int    `json:"working"`
+	Waiting       int    `json:"waiting"`
+	MaxConcurrent int    `json:"maxConcurrent"`
+	MaxActive     int    `json:"maxActive"` // effective: defaulted and clamped
+	FreeSlots     int    `json:"freeSlots"`
+	Binding       string `json:"binding"`
+}
+
+// capacity is used by both the tick and the dashboard so they cannot disagree. A maxActive of
+// zero or less means 2 * maxConcurrent; one below maxConcurrent is raised to it.
+func capacity(working, waiting, maxConcurrent, maxActive int) Capacity {
+	if maxActive <= 0 {
+		maxActive = 2 * maxConcurrent
+	}
+	maxActive = max(maxActive, maxConcurrent)
+	c := Capacity{working, waiting, maxConcurrent, maxActive, maxConcurrent - working, "working"}
+	if total := maxActive - working - waiting; total < c.FreeSlots {
+		c.FreeSlots, c.Binding = total, "total"
+	}
+	c.FreeSlots = max(c.FreeSlots, 0)
+	return c
+}
+
+// Capacity applies the configured limits to the given thread counts.
+func (c *Config) Capacity(working, waiting int) Capacity {
+	return capacity(working, waiting, c.MaxConcurrent, c.MaxActive)
 }
 
 // ConfigPath returns $ERGASTERION_CONFIG or <user config dir>/ergasterion/config.json.

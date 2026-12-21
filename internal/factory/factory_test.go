@@ -218,23 +218,151 @@ func indexOf(calls []string, prefix string) int {
 	return -1
 }
 
-func TestTickConcurrencyCap(t *testing.T) {
-	running := []Thread{
-		{ThreadID: "a", Title: "[ergasterion] o/r#10: x", Status: "running"},
-		{ThreadID: "b", Title: "[ergasterion] o/r#11: y", Status: "waiting"},
-		{ThreadID: "c", Title: "[ergasterion] o/r#12: z", Status: "completed"},
-		{ThreadID: "d", Title: "manual thread", Status: "running"},
+func TestCapacity(t *testing.T) {
+	cases := []struct {
+		name                         string
+		working, waiting, maxC, maxA int
+		want                         Capacity
+	}{
+		{"working at limit", 5, 0, 5, 10, Capacity{5, 0, 5, 10, 0, "working"}},
+		{"waiting only frees working slots", 0, 4, 5, 10, Capacity{0, 4, 5, 10, 5, "working"}},
+		{"total limit binds", 2, 7, 5, 10, Capacity{2, 7, 5, 10, 1, "total"}},
+		{"total limit reached", 3, 7, 5, 10, Capacity{3, 7, 5, 10, 0, "total"}},
+		{"maxActive defaults to twice maxConcurrent", 0, 8, 5, 0, Capacity{0, 8, 5, 10, 2, "total"}},
+		{"negative maxActive defaults too", 1, 0, 3, -4, Capacity{1, 0, 3, 6, 2, "working"}},
+		{"maxActive below maxConcurrent is clamped", 0, 2, 5, 3, Capacity{0, 2, 5, 5, 3, "total"}},
+		{"over both limits floors at zero", 7, 6, 5, 10, Capacity{7, 6, 5, 10, 0, "total"}},
+		{"zero limits", 0, 0, 0, 0, Capacity{0, 0, 0, 0, 0, "working"}},
+		{"negative maxConcurrent", 0, 0, -2, 0, Capacity{0, 0, -2, -2, 0, "working"}},
 	}
-	f, fr, out := harness(t, []Issue{issue(1), issue(2)}, running, nil)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := capacity(c.working, c.waiting, c.maxC, c.maxA); got != c.want {
+				t.Fatalf("capacity(%d, %d, %d, %d) = %+v, want %+v", c.working, c.waiting, c.maxC, c.maxA, got, c.want)
+			}
+		})
+	}
+}
+
+func factoryThreads(status string, n int) []Thread {
+	var ts []Thread
+	for i := 0; i < n; i++ {
+		ts = append(ts, Thread{ThreadID: fmt.Sprint(status, i), Title: fmt.Sprintf("[ergasterion] o/r#%d: x", 100+i), Status: status})
+	}
+	return ts
+}
+
+// Waiting threads (CI, merge queue, or input) do not use working slots; others, finished, and manual threads count for nothing.
+func TestTickWaitingThreadsLeaveWorkingSlots(t *testing.T) {
+	threads := append(factoryThreads("waiting", 4), Thread{ThreadID: "in", Title: "[ergasterion] o/r#50: q", Status: "waiting", WaitingForInput: true},
+		Thread{ThreadID: "c", Title: "[ergasterion] o/r#12: z", Status: "completed"}, Thread{ThreadID: "d", Title: "manual thread", Status: "running"})
+	for i := 0; i < 3; i++ {
+		threads = append(threads, Thread{ThreadID: fmt.Sprint("as", i), Title: fmt.Sprintf("[ergasterion:assess] o/r#%d: a", 60+i), Status: "running"})
+	}
+	f, fr, out := harness(t, []Issue{issue(1), issue(2), issue(3)}, threads, nil)
+	f.Config.MaxConcurrent, f.Config.MaxActive = 2, 10
 	res, err := f.Tick(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Dispatched != 1 || len(fr.called("t3 thread start")) != 1 {
-		t.Fatalf("want exactly 1 dispatch (2 of 3 slots used), got %d\n%s", res.Dispatched, out)
+	if res.Dispatched != 2 || len(fr.called("t3 thread start")) != 2 {
+		t.Fatalf("want 2 dispatches (0 of 2 working, 5 of 10 total), got %d\n%s", res.Dispatched, out)
 	}
-	if !strings.Contains(out.String(), "o/r#2: concurrency cap") {
-		t.Fatalf("cap not reported:\n%s", out)
+	for _, want := range []string{"0 working, 5 waiting on CI or input, limits 2 working / 10 total, 3 eligible issue(s)", "defer o/r#3: working limit (2) reached"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestTickWorkingLimit(t *testing.T) {
+	threads := append(append(factoryThreads("starting", 1), factoryThreads("queued", 1)...), factoryThreads("waiting", 3)...)
+	f, fr, out := harness(t, []Issue{issue(1), issue(2)}, threads, nil)
+	f.Config.MaxConcurrent, f.Config.MaxActive = 2, 10
+	if res, _ := f.Tick(context.Background(), false); res.Dispatched != 0 || len(fr.called("t3 thread start")) != 0 {
+		t.Fatalf("working limit reached, nothing should start\n%s", out)
+	}
+	if !strings.Contains(out.String(), "defer o/r#1: working limit (2) reached") || !strings.Contains(out.String(), "defer o/r#2: working limit (2) reached") {
+		t.Fatalf("working limit not reported:\n%s", out)
+	}
+}
+
+func TestTickTotalLimit(t *testing.T) {
+	threads := append(factoryThreads("running", 1), factoryThreads("waiting", 7)...)
+	f, fr, out := harness(t, []Issue{issue(1), issue(2), issue(3), issue(4)}, threads, nil)
+	f.Config.MaxConcurrent = 5 // maxActive absent: defaults to 10
+	if res, _ := f.Tick(context.Background(), false); res.Dispatched != 2 || len(fr.called("t3 thread start")) != 2 {
+		t.Fatalf("want 2 dispatches (8 of 10 total)\n%s", out)
+	}
+	for _, want := range []string{"1 working, 7 waiting on CI or input, limits 5 working / 10 total, 4 eligible issue(s)",
+		"defer o/r#3: total limit (10) reached", "defer o/r#4: total limit (10) reached"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestConfigMaxActiveRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"maxConcurrent":5}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MaxActive != 0 || c.Capacity(0, 0).MaxActive != 10 {
+		t.Fatalf("absent maxActive should load as 0 and mean 2 * maxConcurrent: %+v %+v", c, c.Capacity(0, 0))
+	}
+	if err := c.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "maxActive") {
+		t.Fatalf("an absent maxActive must stay absent on save:\n%s", b)
+	}
+	c.MaxActive = 8
+	if err := c.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if c2, err := LoadConfig(path); err != nil || c2.MaxActive != 8 || c2.Capacity(0, 0).MaxActive != 8 {
+		t.Fatalf("maxActive round trip: %v %+v", err, c2)
+	}
+}
+
+func TestDoctorWarnsMaxActiveBelowMaxConcurrent(t *testing.T) {
+	f, _, _ := harness(t, nil, nil, nil)
+	find := func() *Check {
+		for _, c := range f.Doctor(context.Background(), nil, nil) {
+			if c.Name == "limits" {
+				return &c
+			}
+		}
+		return nil
+	}
+	f.Config.MaxConcurrent, f.Config.MaxActive = 5, 0
+	if c := find(); c != nil {
+		t.Fatalf("default limits should not warn: %+v", c)
+	}
+	f.Config.MaxActive = 3
+	c := find()
+	if c == nil || !c.Warn || !strings.Contains(c.Err.Error(), "maxActive (3) is below maxConcurrent (5)") || !strings.Contains(c.Fix, "maxActive") {
+		t.Fatalf("want a limits warning with a fix: %+v", c)
+	}
+}
+
+func TestStateWorkingAndWaiting(t *testing.T) {
+	threads := append(append(factoryThreads("running", 1), factoryThreads("waiting", 2)...),
+		Thread{ThreadID: "as", Title: "[ergasterion:assess] o/r#9: a", Status: "running"}, Thread{ThreadID: "c", Title: "[ergasterion] o/r#8: c", Status: "completed"})
+	f, _, _ := harness(t, nil, threads, nil)
+	l := f.BuildState(context.Background()).Limits
+	if want := (Capacity{Working: 1, Waiting: 2, MaxConcurrent: 3, MaxActive: 6, FreeSlots: 2, Binding: "working"}); l.Capacity != want || l.ActiveFactoryThreads != 3 {
+		t.Fatalf("limits = %+v, want %+v with 3 active", l, want)
+	}
+	b, _ := json.Marshal(l)
+	for _, k := range []string{`"working":1`, `"waiting":2`, `"maxConcurrent":3`, `"maxActive":6`, `"freeSlots":2`, `"binding":"working"`} {
+		if !strings.Contains(string(b), k) {
+			t.Fatalf("state JSON missing %s: %s", k, b)
+		}
 	}
 }
 

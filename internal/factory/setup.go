@@ -123,6 +123,11 @@ func (f *Factory) Doctor(ctx context.Context, t3Err, ghErr error) []Check {
 		_, err := f.Run(ctx, "", "", f.GH, "auth", "status")
 		add("gh authenticated", err, "run `gh auth login`")
 	}
+	if c := f.Config; c.MaxActive > 0 && c.MaxActive < c.MaxConcurrent {
+		cs = append(cs, Check{Name: "limits", Warn: true,
+			Err: fmt.Errorf("maxActive (%d) is below maxConcurrent (%d), so it is treated as %d", c.MaxActive, c.MaxConcurrent, c.MaxConcurrent),
+			Fix: fmt.Sprintf("set maxActive to at least %d in the config, or remove it to use the default of twice maxConcurrent", c.MaxConcurrent)})
+	}
 	if len(f.Config.Repos) == 0 {
 		cs = append(cs, Check{Name: "active repos", Err: fmt.Errorf("none configured"), Fix: "run `ergasterion repo add <path>`", Warn: true})
 	}
