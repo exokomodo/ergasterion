@@ -1,0 +1,149 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+var factoryLabels = []struct{ name, color, desc string }{
+	{labelInProgress, "fbca04", "An ergasterion agent is working on this"},
+	{labelBlocked, "d73a4a", "An ergasterion agent could not finish this"},
+}
+
+// MissingLabels returns which of the factory labels (plus ready) the repo lacks.
+func (f *Factory) MissingLabels(ctx context.Context, r Repo) ([]string, error) {
+	var have []Label
+	if err := f.ghJSON(ctx, &have, "label", "list", "--repo", r.Name, "--json", "name", "--limit", "1000"); err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, l := range have {
+		set[l.Name] = true
+	}
+	var missing []string
+	for _, n := range []string{r.Label, labelInProgress, labelBlocked} {
+		if !set[n] {
+			missing = append(missing, n)
+		}
+	}
+	return missing, nil
+}
+
+// AddRepo resolves a local checkout, prepares its labels and T3 project, and returns the Repo to save.
+func (f *Factory) AddRepo(ctx context.Context, path, label, provider, model string) (Repo, error) {
+	if (provider == "") != (model == "") {
+		return Repo{}, fmt.Errorf("--provider and --model must be passed together")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Repo{}, err
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		return Repo{}, fmt.Errorf("%s is not a directory: pass the path of a local git checkout", abs)
+	}
+	var view struct {
+		NameWithOwner    string `json:"nameWithOwner"`
+		DefaultBranchRef struct {
+			Name string `json:"name"`
+		} `json:"defaultBranchRef"`
+	}
+	out, err := f.Run(ctx, abs, "", f.GH, "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+	if err == nil {
+		err = json.Unmarshal(out, &view)
+	}
+	if err != nil || view.NameWithOwner == "" {
+		return Repo{}, fmt.Errorf("cannot resolve the GitHub repo for %s (%v): make sure it is a clone with a GitHub remote and run `gh auth login`", abs, err)
+	}
+	r := Repo{Path: abs, Name: view.NameWithOwner, DefaultBranch: view.DefaultBranchRef.Name, Label: label, Provider: provider, Model: model}
+	if r.Label == "" {
+		r.Label = "ready"
+	}
+	missing, err := f.MissingLabels(ctx, r)
+	if err != nil {
+		return Repo{}, fmt.Errorf("cannot list labels on %s (%v): check `gh auth status`", r.Name, err)
+	}
+	for _, n := range missing {
+		color, desc := "0e8a16", "Ready for an ergasterion agent"
+		for _, l := range factoryLabels {
+			if l.name == n {
+				color, desc = l.color, l.desc
+			}
+		}
+		if _, err := f.Run(ctx, "", "", f.GH, "label", "create", n, "--repo", r.Name, "--color", color, "--description", desc, "--force"); err != nil {
+			return Repo{}, fmt.Errorf("cannot create label %q on %s (%v): you need write access to the repo", n, r.Name, err)
+		}
+		fmt.Fprintf(f.Out, "created label %s on %s\n", n, r.Name)
+	}
+	if _, err := f.Threads(ctx, abs); err != nil {
+		if _, err := f.Run(ctx, "", "", f.T3, "project", "add", abs); err != nil {
+			return Repo{}, fmt.Errorf("cannot register %s with T3 Code (%v): start T3 Code and retry", abs, err)
+		}
+		fmt.Fprintf(f.Out, "registered %s as a T3 project\n", abs)
+	}
+	return r, nil
+}
+
+// Check is one doctor result. Warn checks do not fail the run.
+type Check struct {
+	Name string
+	Err  error
+	Fix  string
+	Warn bool
+}
+
+// Doctor checks the environment. t3Err and ghErr are the results of FindT3 and FindGH.
+func (f *Factory) Doctor(ctx context.Context, t3Err, ghErr error) []Check {
+	var cs []Check
+	add := func(name string, err error, fix string) { cs = append(cs, Check{Name: name, Err: err, Fix: fix}) }
+
+	add("t3 binary", t3Err, "install T3 Code or add ~/.t3/bin to PATH")
+	if t3Err == nil {
+		project := ""
+		if len(f.Config.Repos) > 0 {
+			project = f.Config.Repos[0].Path
+		}
+		var err error
+		if project != "" {
+			_, err = f.Threads(ctx, project)
+		} else {
+			_, err = f.Run(ctx, "", "", f.T3, "thread", "list", "--json")
+		}
+		c := Check{Name: "T3 server reachable", Err: err, Fix: "start the T3 Code app, then retry"}
+		if err != nil && project == "" {
+			c.Warn, c.Fix = true, "could not verify without a project; add one with `ergasterion repo add <path>` and rerun doctor"
+		}
+		cs = append(cs, c)
+	}
+	add("gh binary", ghErr, "install the GitHub CLI from https://cli.github.com")
+	if ghErr == nil {
+		_, err := f.Run(ctx, "", "", f.GH, "auth", "status")
+		add("gh authenticated", err, "run `gh auth login`")
+	}
+	if len(f.Config.Repos) == 0 {
+		cs = append(cs, Check{Name: "active repos", Err: fmt.Errorf("none configured"), Fix: "run `ergasterion repo add <path>`", Warn: true})
+	}
+	for _, r := range f.Config.Repos {
+		_, err := os.Stat(r.Path)
+		add(r.Name+": path exists", err, "restore the checkout or run `ergasterion repo remove "+r.Name+"`")
+		if err != nil {
+			continue
+		}
+		_, err = f.Run(ctx, r.Path, "", "git", "rev-parse", "--git-dir")
+		add(r.Name+": is a git repo", err, "clone the repo again at "+r.Path)
+		if t3Err == nil {
+			_, err = f.Threads(ctx, r.Path)
+			add(r.Name+": T3 project", err, "run `t3 project add "+r.Path+"` or rerun `ergasterion repo add "+r.Path+"`")
+		}
+		if ghErr == nil {
+			missing, err := f.MissingLabels(ctx, r)
+			if err == nil && len(missing) > 0 {
+				err = fmt.Errorf("missing labels %v", missing)
+			}
+			add(r.Name+": labels", err, "rerun `ergasterion repo add "+r.Path+"` to create them")
+		}
+	}
+	return cs
+}

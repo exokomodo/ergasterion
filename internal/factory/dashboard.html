@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ergasterion</title>
+<style>
+:root { color-scheme: light dark; --fg: #1b1f24; --muted: #57606a; --bg: #fff; --line: #d0d7de; --ok: #1a7f37; --run: #0969da; --warn: #9a6700; --bad: #cf222e; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #30363d; --ok: #3fb950; --run: #58a6ff; --warn: #d29922; --bad: #f85149; } }
+body { font: 14px/1.4 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0 auto; padding: 1rem; max-width: 72rem; }
+h1 { font-size: 1.2rem; margin: 0 0 .25rem; } h2 { font-size: 1rem; margin: 1.25rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
+h3 { font-size: .9rem; margin: .75rem 0 .25rem; }
+a { color: var(--run); } .muted { color: var(--muted); } .err { color: var(--bad); }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .2rem .5rem .2rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .8rem; }
+.status::before { content: "\25CF  "; } .s-run { color: var(--run); } .s-wait { color: var(--warn); } .s-ok { color: var(--ok); } .s-bad { color: var(--bad); } .s-idle { color: var(--muted); }
+.win { display: grid; grid-template-columns: 8rem 10rem auto; gap: .5rem; align-items: center; } meter { width: 100%; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 0 1.5rem; }
+ul { margin: 0; padding-left: 1.2rem; } pre { white-space: pre-wrap; font-size: .8rem; margin: 0; }
+</style>
+</head>
+<body>
+<h1>ergasterion</h1>
+<p id="meta" class="muted">Loading...</p>
+<main id="root"></main>
+<script id="state" type="application/json">null</script>
+<script>
+"use strict";
+// All data is rendered with textContent; issue and thread titles are untrusted input.
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) n.setAttribute(k, v);
+  for (const k of kids) if (k != null) n.append(typeof k === "string" ? document.createTextNode(k) : k);
+  return n;
+}
+const cls = { running: "s-run", preparing: "s-run", queued: "s-run", starting: "s-run", waiting: "s-wait", completed: "s-ok", failed: "s-bad", interrupted: "s-bad", cancelled: "s-bad", rolled_back: "s-bad" };
+const when = s => s ? new Date(s).toLocaleString() : "";
+const link = (href, text) => /^https?:\/\//.test(href || "") ? el("a", { href }, text) : text;
+
+function render(st) {
+  const L = st.limits, t = st.lastTick;
+  document.getElementById("meta").textContent =
+    `Updated ${when(st.generatedAt)}. Factory threads ${L.activeFactoryThreads} of ${L.maxConcurrent}. ` +
+    `Usage ceiling ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}. ` +
+    (t ? `Last tick ${when(t.at)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched${t.error ? ", error: " + t.error : ""}.` : "No tick recorded yet.");
+  const root = el("div");
+
+  root.append(el("h2", {}, "Providers"));
+  for (const p of st.providers || []) {
+    const u = p.usageLimits, sec = el("div");
+    sec.append(el("h3", {}, `${p.displayName} `, el("span", { class: "muted" }, `${p.status || ""}${p.enabled === false ? ", disabled" : ""}`)));
+    if (!u || !(u.windows || []).length) sec.append(el("p", { class: "muted" }, u && u.needsUsageAccess ? "Needs usage access." : "No usage data."));
+    for (const w of (u && u.windows) || []) {
+      const pct = Math.round(w.usedPercent), over = w.usedPercent >= L.usageCeilingPercent;
+      const label = `${w.label || w.kind || w.id}`, text = `${pct}% used${over ? " (over ceiling)" : ""}${w.resetsAt ? ", resets " + when(w.resetsAt) : ""}`;
+      sec.append(el("div", { class: "win" }, el("span", {}, label),
+        el("meter", { min: 0, max: 100, low: 70, high: L.usageCeilingPercent, optimum: 0, value: w.usedPercent, "aria-label": `${p.displayName} ${label}: ${text}` }),
+        el("span", { class: over ? "err" : "" }, text)));
+    }
+    root.append(sec);
+  }
+
+  root.append(el("h2", {}, "Threads"));
+  const tb = el("tbody");
+  for (const th of st.threads || []) {
+    tb.append(el("tr", {},
+      el("td", {}, el("span", { class: "status " + (cls[th.status] || "s-idle") }, th.status + (th.waitingForInput ? " (needs input)" : ""))),
+      el("td", {}, link(th.link, th.title || th.threadId), th.factory ? el("span", { class: "muted" }, " factory") : null),
+      el("td", {}, th.repo), el("td", {}, [th.providerInstanceId, th.model].filter(Boolean).join(" / ")),
+      el("td", {}, String(th.openPullRequestCount || 0)), el("td", { class: "muted" }, when(th.updatedAt))));
+  }
+  root.append((st.threads || []).length ? el("table", {}, el("thead", {}, el("tr", {}, ...["Status", "Thread", "Repo", "Provider", "Open PRs", "Updated"].map(h => el("th", { scope: "col" }, h)))), tb) : el("p", { class: "muted" }, "No threads."));
+
+  root.append(el("h2", {}, "Queue"));
+  const grid = el("div", { class: "grid" });
+  for (const r of st.repos || []) {
+    const box = el("section", {}, el("h3", {}, r.name), r.error ? el("p", { class: "err" }, r.error) : null);
+    for (const [name, list] of [[`Ready (${r.label})`, r.ready], ["In progress", r.inProgress], ["Blocked", r.blocked]]) {
+      box.append(el("div", { class: "muted" }, `${name}: ${(list || []).length}`));
+      if ((list || []).length) box.append(el("ul", {}, ...list.map(i => el("li", {}, link(i.url, `#${i.number} ${i.title}`)))));
+    }
+    grid.append(box);
+  }
+  root.append((st.repos || []).length ? grid : el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>"));
+
+  if (t && (t.lines || []).length) root.append(el("h2", {}, "Last tick"), el("pre", {}, t.lines.join("\n")));
+  if ((st.errors || []).length) root.append(el("h2", {}, "Errors"), el("ul", { class: "err" }, ...st.errors.map(e => el("li", {}, e))));
+  document.getElementById("root").replaceChildren(root);
+}
+
+const embedded = JSON.parse(document.getElementById("state").textContent);
+if (embedded) {
+  render(embedded);
+} else {
+  const poll = () => fetch("/api/state").then(r => r.json()).then(render)
+    .catch(e => { document.getElementById("meta").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; });
+  poll();
+  setInterval(poll, 5000);
+}
+</script>
+</body>
+</html>

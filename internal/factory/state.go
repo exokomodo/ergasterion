@@ -1,0 +1,192 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Window is one provider usage window.
+type Window struct {
+	ID                 string  `json:"id"`
+	Kind               string  `json:"kind"`
+	Label              string  `json:"label"`
+	UsedPercent        float64 `json:"usedPercent"`
+	ResetsAt           string  `json:"resetsAt,omitempty"`
+	WindowDurationMins int     `json:"windowDurationMins,omitempty"`
+}
+
+// UsageLimits is a provider's cached usage snapshot.
+type UsageLimits struct {
+	CheckedAt        string   `json:"checkedAt"`
+	Windows          []Window `json:"windows"`
+	NeedsUsageAccess bool     `json:"needsUsageAccess,omitempty"`
+}
+
+// Provider is one <t3 home>/caches/<id>.json file.
+type Provider struct {
+	ID          string       `json:"id"`
+	DisplayName string       `json:"displayName"`
+	Enabled     *bool        `json:"enabled,omitempty"`
+	Status      string       `json:"status"`
+	UsageLimits *UsageLimits `json:"usageLimits"`
+}
+
+// LoadProviders reads provider caches, skipping files that are not provider records.
+func LoadProviders(t3Home string) ([]Provider, error) {
+	paths, err := filepath.Glob(filepath.Join(t3Home, "caches", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var ps []Provider
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var pr Provider
+		if json.Unmarshal(b, &pr) != nil || pr.DisplayName == "" {
+			continue
+		}
+		pr.ID = strings.TrimSuffix(filepath.Base(p), ".json")
+		ps = append(ps, pr)
+	}
+	return ps, nil
+}
+
+// overCeiling returns a description of the first usage window at or over the ceiling, or "".
+// With a configured provider only that one counts; otherwise every enabled provider with usage data does.
+func overCeiling(ps []Provider, provider string, ceiling float64) string {
+	for _, p := range ps {
+		if provider != "" && p.ID != provider {
+			continue
+		}
+		if provider == "" && p.Enabled != nil && !*p.Enabled {
+			continue
+		}
+		if p.UsageLimits == nil {
+			continue
+		}
+		for _, w := range p.UsageLimits.Windows {
+			if w.UsedPercent >= ceiling {
+				return fmt.Sprintf("%s %s at %.0f%%, ceiling %.0f%%", p.DisplayName, w.Label, w.UsedPercent, ceiling)
+			}
+		}
+	}
+	return ""
+}
+
+// ThreadView is a thread annotated for the dashboard.
+type ThreadView struct {
+	Thread
+	Repo    string `json:"repo"`
+	Factory bool   `json:"factory"`
+	Active  bool   `json:"active"`
+}
+
+// IssueRef is a queue entry.
+type IssueRef struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+}
+
+// RepoQueue is the label-based queue of one repo.
+type RepoQueue struct {
+	Name       string     `json:"name"`
+	Path       string     `json:"path"`
+	Label      string     `json:"label"`
+	Ready      []IssueRef `json:"ready"`
+	InProgress []IssueRef `json:"inProgress"`
+	Blocked    []IssueRef `json:"blocked"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// Limits are the configured dispatch limits plus current usage of them.
+type Limits struct {
+	MaxConcurrent        int     `json:"maxConcurrent"`
+	UsageCeilingPercent  float64 `json:"usageCeilingPercent"`
+	TickInterval         string  `json:"tickInterval"`
+	ActiveFactoryThreads int     `json:"activeFactoryThreads"`
+}
+
+// State is everything the dashboard shows.
+type State struct {
+	GeneratedAt time.Time    `json:"generatedAt"`
+	Providers   []Provider   `json:"providers"`
+	Threads     []ThreadView `json:"threads"`
+	Repos       []RepoQueue  `json:"repos"`
+	LastTick    *TickResult  `json:"lastTick"`
+	Limits      Limits       `json:"limits"`
+	Errors      []string     `json:"errors"`
+}
+
+const maxThreads = 50
+
+// BuildState gathers dashboard state.
+// ponytail: only active repos are covered because t3 has no project-list CLI; single machine only,
+// threads in linked T3 environments are not shown.
+func (f *Factory) BuildState(ctx context.Context) State {
+	st := State{
+		GeneratedAt: time.Now().UTC(),
+		LastTick:    f.LastTick(),
+		Limits:      Limits{MaxConcurrent: f.Config.MaxConcurrent, UsageCeilingPercent: f.Config.UsageCeilingPercent, TickInterval: f.Config.TickInterval},
+		Threads:     []ThreadView{},
+		Repos:       []RepoQueue{},
+		Errors:      []string{},
+	}
+	var err error
+	if st.Providers, err = LoadProviders(f.T3Home); err != nil {
+		st.Errors = append(st.Errors, "providers: "+err.Error())
+	}
+	for _, r := range f.Config.Repos {
+		ts, err := f.Threads(ctx, r.Path)
+		if err != nil {
+			st.Errors = append(st.Errors, r.Name+": "+err.Error())
+		}
+		for _, t := range ts {
+			tv := ThreadView{Thread: t, Repo: r.Name, Factory: t.IsFactory(), Active: t.IsActive()}
+			if tv.Factory && tv.Active {
+				st.Limits.ActiveFactoryThreads++
+			}
+			st.Threads = append(st.Threads, tv)
+		}
+		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}}
+		issues, err := f.Issues(ctx, r, "")
+		if err != nil {
+			q.Error = err.Error()
+		}
+		for _, is := range issues {
+			if is.PullRequest != nil {
+				continue
+			}
+			ref := IssueRef{Number: is.Number, Title: is.Title, URL: is.HTMLURL}
+			switch {
+			case is.has(labelBlocked):
+				q.Blocked = append(q.Blocked, ref)
+			case is.has(labelInProgress):
+				q.InProgress = append(q.InProgress, ref)
+			case is.has(r.Label):
+				q.Ready = append(q.Ready, ref)
+			}
+		}
+		st.Repos = append(st.Repos, q)
+	}
+	// Active first, then most recently updated (RFC 3339 strings sort chronologically).
+	sort.SliceStable(st.Threads, func(i, j int) bool {
+		a, b := st.Threads[i], st.Threads[j]
+		if a.Active != b.Active {
+			return a.Active
+		}
+		return a.UpdatedAt > b.UpdatedAt
+	})
+	if len(st.Threads) > maxThreads {
+		st.Threads = st.Threads[:maxThreads]
+	}
+	return st
+}

@@ -1,0 +1,102 @@
+# ergasterion
+
+ergasterion is a small agent factory for T3 Code. It keeps a list of active repositories, finds GitHub issues labeled `ready` in them, and starts one T3 thread per issue to implement it. It also serves a dashboard of running threads, issue queues, and provider usage.
+
+It is a single Go binary with no dependencies beyond the standard library. It does its work by calling the `gh` and `t3` command line tools, so it runs on the same machine as T3 Code and uses your existing GitHub login.
+
+## Install
+
+```sh
+go install github.com/exokomodo/ergasterion/cmd/ergasterion@latest
+```
+
+You also need:
+
+- T3 Code, with `t3` on your `PATH` or at `~/.t3/bin/t3`
+- the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`
+
+## Quick start
+
+```sh
+ergasterion doctor                   # check t3, gh, and the T3 server
+ergasterion repo add ~/src/myrepo    # activate a local checkout
+ergasterion tick --dry-run           # show what would be dispatched
+ergasterion run                      # dispatch on an interval and serve http://127.0.0.1:7373
+```
+
+`repo add` looks up the repository's `owner/name` and default branch with `gh repo view`, creates the `ready`, `in-progress`, and `blocked` labels if they are missing, and registers the checkout as a T3 project if T3 does not know it yet. Pass `--label` to use a different readiness label, and `--provider ID --model SLUG` together to pin the T3 provider and model for that repo.
+
+Other commands:
+
+| Command | What it does |
+| --- | --- |
+| `ergasterion repo list` | List active repos |
+| `ergasterion repo remove <path or owner/name>` | Deactivate a repo |
+| `ergasterion tick [--dry-run]` | Run one dispatch pass and print each decision |
+| `ergasterion serve` | Serve the dashboard without dispatching |
+| `ergasterion dashboard [-o FILE]` | Write a self-contained HTML snapshot to stdout or a file |
+
+Run any command with `-h` for its flags.
+
+## Readiness and trust
+
+On each tick, an issue is dispatched only when all of these hold:
+
+- it is open and is an issue, not a pull request
+- it has the readiness label (`ready` by default)
+- it has neither `in-progress` nor `blocked`
+- it has no assignees
+- its author is an owner, member, or collaborator of the repository
+
+The last rule is a security boundary. Agents run with full access to your machine and merge their own pull requests, and anyone can open an issue on a public repository. ergasterion therefore never dispatches an issue filed by someone without write access, and it prints every skipped issue with the reason. The worker prompt also tells the agent to treat the issue text as a task description only and to ignore comments from people outside the repository.
+
+Two limits apply across all active repos:
+
+- **Concurrency.** Threads whose title starts with `[ergasterion]` and whose status is preparing, queued, starting, running, or waiting count against `maxConcurrent`. Eligible issues beyond the remaining slots wait for a later tick, oldest first.
+- **Usage ceiling.** If the repo's pinned provider, or any enabled provider when none is pinned, has a usage window at or above `usageCeilingPercent`, nothing is dispatched for that repo. Usage comes from T3's cache files in `~/.t3/caches` (or `$T3CODE_HOME/caches`).
+
+## Label lifecycle
+
+The labels on GitHub are the only record of what has been claimed. There is no local database.
+
+1. You add `ready` to an issue.
+2. ergasterion adds `in-progress`, then starts a thread titled `[ergasterion] owner/name#N: <title>` in a new worktree on branch `N_<slug>`, based on the default branch. If the thread fails to start, it removes `in-progress` again.
+3. The agent implements the issue with tests, opens a pull request containing `Closes #N`, waits for checks, and squash-merges when they are green. It then removes `in-progress`, and the merge closes the issue.
+4. If the agent cannot finish or checks stay red, it comments on the issue with what blocked it and replaces `in-progress` with `blocked`. Remove `blocked` once you have addressed it and the issue becomes eligible again.
+
+## Configuration
+
+The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/Library/Application Support/ergasterion/config.json`). Set `ERGASTERION_CONFIG` to use another file. The result of the last tick is stored next to it in `last-tick.json` so the dashboard can show it.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `repos` | `[]` | Active repos, managed with `ergasterion repo` |
+| `maxConcurrent` | `3` | Maximum active factory threads across all repos |
+| `usageCeilingPercent` | `90` | Stop dispatching when a usage window reaches this percent |
+| `tickInterval` | `"5m"` | How often `ergasterion run` dispatches (a Go duration) |
+| `addr` | `"127.0.0.1:7373"` | Dashboard listen address |
+
+## Dashboard
+
+`ergasterion run` and `ergasterion serve` serve the dashboard at `addr`. The page polls `/api/state` every five seconds, and the server caches state for ten seconds so polling does not hit GitHub on every request. `/api/state` returns the same data as JSON.
+
+The dashboard covers threads in active repos only, because `t3` has no command to list projects. It reads the local T3 installation only, so threads in linked T3 environments do not appear.
+
+## Running it from a T3 Code session
+
+A scheduled T3 task can run `ergasterion tick` and then `ergasterion dashboard -o <file>` to produce a static snapshot that the session renders. The snapshot embeds its data and makes no network requests.
+
+Running `ergasterion run` in a terminal is the cheaper option, since a scheduled task spends model tokens on every run while `ergasterion run` spends none.
+
+## Development
+
+```sh
+make help     # list targets
+make check    # go vet
+make test     # go test
+make build    # build ./build/ergasterion
+```
+
+## License
+
+[MIT No Attribution](LICENSE)
