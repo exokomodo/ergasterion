@@ -78,18 +78,23 @@ func NewServer(f *Factory) *Server {
 		}
 		return map[string]any{"message": msg, "number": c.Number, "url": c.URL}, err
 	}))
+	s.mux.HandleFunc("POST /api/queue-order", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		q, err := s.f.SaveQueueOrder(ctx, req.Order)
+		return map[string]any{"message": "queue order saved", "queue": q}, err
+	}))
 	return s
 }
 
 const maxBody = 256 << 10 // fits maxText characters even when every one is JSON-escaped
 
 type actionReq struct {
-	Repo   string `json:"repo"`
-	Number int    `json:"number"`
-	Text   string `json:"text"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
-	Ready  bool   `json:"ready"`
+	Repo   string   `json:"repo"`
+	Number int      `json:"number"`
+	Text   string   `json:"text"`
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	Ready  bool     `json:"ready"`
+	Order  []string `json:"order"`
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

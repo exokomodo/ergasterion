@@ -202,6 +202,7 @@ type State struct {
 	Limits      Limits       `json:"limits"`
 	Stats       Stats        `json:"stats"`
 	Errors      []string     `json:"errors"`
+	Queue       []QueueEntry `json:"queue"`   // dispatchable ready issues across repos, in dispatch order
 	Actions     bool         `json:"actions"` // the live server accepts mark-ready and answer requests
 }
 
@@ -218,6 +219,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		Threads:     []ThreadView{},
 		Repos:       []RepoQueue{},
 		Errors:      []string{},
+		Queue:       []QueueEntry{},
 		Stats:       Stats{ByStatus: map[string]int{}, ByRepo: map[string]int{}},
 	}
 	var err error
@@ -252,6 +254,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		}(i, r)
 	}
 	wg.Wait()
+	var ready []candidate
 	for i, r := range repos {
 		if res[i].terr != nil {
 			st.Errors = append(st.Errors, r.Name+": "+res[i].terr.Error())
@@ -280,6 +283,9 @@ func (f *Factory) BuildState(ctx context.Context) State {
 				continue
 			}
 			ref := IssueRef{Number: is.Number, Title: is.Title, URL: is.HTMLURL}
+			if SkipReason(is, r.Label) == "" && res[i].held[is.Number] == nil {
+				ready = append(ready, candidate{r, is})
+			}
 			switch {
 			case is.has(labelBlocked):
 				q.Blocked = append(q.Blocked, ref)
@@ -297,6 +303,12 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		}
 		st.Repos = append(st.Repos, q)
 	}
+	// The same ordering the tick uses, so the dashboard shows exactly what dispatch will take.
+	saved, oerr := f.loadOrder()
+	if oerr != nil {
+		st.Errors = append(st.Errors, oerr.Error())
+	}
+	st.Queue = queueEntries(orderQueue(ready, saved, repos))
 	// Active first, then most recently updated (RFC 3339 strings sort chronologically).
 	sort.SliceStable(st.Threads, func(i, j int) bool {
 		a, b := st.Threads[i], st.Threads[j]

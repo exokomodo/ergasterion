@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"text/template"
@@ -46,7 +45,7 @@ type Factory struct {
 	T3       string // path to the t3 binary
 	GH       string // path to the gh binary
 	T3Home   string // T3 Code data dir
-	StateDir string // where last-tick.json lives; empty disables persistence
+	StateDir string // where last-tick.json and queue-order.json live; empty disables persistence
 	Out      io.Writer
 
 	mu   sync.Mutex
@@ -321,11 +320,15 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 			cands = append(cands, candidate{r, is})
 		}
 	}
-	sort.SliceStable(cands, func(i, j int) bool { return cands[i].issue.CreatedAt.Before(cands[j].issue.CreatedAt) })
+	// The saved order is read fresh each tick, like the config; a bad file falls back to the default order.
+	saved, oerr := f.loadOrder()
+	if oerr != nil {
+		say("warning: %v", oerr)
+	}
 
 	slots := f.Config.MaxConcurrent - active
 	say("%d factory thread(s) active, limit %d, %d eligible issue(s)", active, f.Config.MaxConcurrent, len(cands))
-	for _, c := range cands {
+	for _, c := range orderQueue(cands, saved, f.Config.Repos) {
 		ref := fmt.Sprintf("%s#%d", c.repo.Name, c.issue.Number)
 		// Held issues take no slot and do not stop later ones; they dispatch once their blockers resolve.
 		if bs := f.blockers(ctx, c.repo, c.issue); len(bs) > 0 {

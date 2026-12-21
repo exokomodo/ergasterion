@@ -61,6 +61,14 @@ button.b:disabled, button.b[aria-disabled=true] { opacity: .5; cursor: default; 
 button.b:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ans { display: grid; gap: .4rem; margin-top: .6rem; } .ans textarea { width: 100%; min-height: 6rem; resize: vertical; } .ans input[type=text] { width: 100%; }
 /* Pinned to the visible width of the scrolling repos table so the form never needs horizontal scroll. */
+/* Dispatch order: rows wrap so the buttons drop below the title on a phone. */
+ol.dq { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .35rem; }
+.dq > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .5rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
+.dq .pos { min-width: 1.8em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dq .main { flex: 1 1 12rem; min-width: 0; } .dq .acts { margin: 0 0 0 auto; }
+.grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); font-size: 1.1rem; padding: 0 .2rem; }
+.dq > li.over { outline: 2px dashed var(--accent); outline-offset: 1px; } .dq > li.dragging { opacity: .5; }
+.chip.next { border-color: var(--accent); color: var(--fg); }
 .nf { position: sticky; left: 0; max-width: min(36rem, calc(100vw - 2rem)); } .nf .ans { margin-top: 0; }
 </style>
 </head>
@@ -199,18 +207,96 @@ function heldRow(r, i, actions) {
       { "aria-disabled": rs.busy ? "true" : null, "data-focus": "depsok:" + key })) : null,
     result(rs));
 }
+// Dispatch order: one list across repos, exactly as the tick takes it. While a save is in flight the
+// optimistic list (ui.order.local) is shown; a poll never redraws it mid-drag (see renderQueue and poll).
+const qref = e => `${e.repo}#${e.number}`;
+function orderSection(st, actions) {
+  const o = ui.order, q = o.local || st.queue || [], L = st.limits, free = Math.max(0, L.maxConcurrent - L.activeFactoryThreads);
+  const off = c => c || o.busy ? "true" : null;
+  const rows = q.map((e, i) => {
+    const k = qref(e), mv = (text, label, at, to) => btn(text, () => moveTo(k, to), { "aria-label": `${label} ${k}${text === "Top" ? " to the top" : ""}`, "aria-disabled": off(at), "data-focus": `${text}:${k}` });
+    const li = el("li", { "data-ref": k },
+      actions ? el("span", { class: "grip", draggable: "true", title: `Drag to move ${k}`, "aria-hidden": "true" }, "⠿") : null,
+      el("span", { class: "pos" }, `${i + 1}.`),
+      el("div", { class: "main" }, link(e.url, k), i < free ? el("span", { class: "chip next" }, "next") : null, e.pinned ? el("span", { class: "chip" }, "pinned") : null,
+        el("div", { class: "small" }, e.title)),
+      actions ? el("div", { class: "acts" }, mv("Top", "Move", i === 0, () => 0), mv("Up", "Move up", i === 0, j => j - 1), mv("Down", "Move down", i === q.length - 1, j => j + 1)) : null);
+    if (actions) dragRow(li, k);
+    return li;
+  });
+  return [el("h2", { id: "dq-h", style: "margin-top:.75rem" }, `Dispatch order (${q.length})`),
+    el("p", { class: "muted small" }, "Agents take issues from the top. " + (actions ? "Drag to reorder, or use the buttons. " : "") + "Issues you have not placed are taken in turn across repos, oldest first."),
+    q.length ? el("p", { class: "muted small" }, `${free} free slot${free === 1 ? "" : "s"}; issues marked next dispatch on the next tick.`) : null,
+    q.length ? el("ol", { class: "dq", "aria-labelledby": "dq-h" }, rows) : el("p", { class: "muted" }, "Nothing ready to dispatch."),
+    o.busy ? el("p", { class: "muted small" }, "Saving order...") : null,
+    o.err ? el("p", { class: "small st st-bad" }, "✕ Order not saved: " + o.err) : null,
+    actions && q.some(e => e.pinned) ? el("div", { class: "acts" }, btn("Reset order", () => o.busy || !confirm("Clear the saved order? Issues go back to being taken in turn across repos, oldest first.") ||
+      saveOrder(null, [], "Saved order cleared"), { "aria-disabled": off(false), "data-focus": "reset-order" })) : null];
+}
+// moveTo moves ref k to index to(currentIndex), saves the whole displayed list as the order, and announces it.
+function moveTo(k, to) {
+  const cur = (ui.order.local || last.queue || []).slice(), from = cur.findIndex(e => qref(e) === k);
+  if (ui.order.busy || from < 0) return;
+  const at = Math.max(0, Math.min(cur.length - 1, to(from)));
+  if (at === from) return;
+  cur.splice(at, 0, cur.splice(from, 1)[0]);
+  const next = cur.map((e, i) => ({ ...e, position: i + 1, pinned: true }));
+  saveOrder(next, next.map(qref), `${k} moved to position ${at + 1} of ${next.length}`);
+}
+// saveOrder shows next optimistically (null keeps the current list), posts refs, then reconciles or reverts.
+async function saveOrder(next, refs, msg) {
+  const o = ui.order, live = document.getElementById("live");
+  Object.assign(o, { local: next, busy: true, err: "" });
+  live.textContent = msg;
+  renderQueue();
+  try {
+    const j = await postAction("/api/queue-order", { order: refs });
+    o.saved = ++seq;
+    last.queue = j.queue;
+  } catch (e) {
+    o.err = e.message || String(e);
+    live.textContent = "Order not saved: " + o.err;
+  }
+  Object.assign(o, { local: null, busy: false });
+  renderQueue();
+}
+// HTML5 drag and drop for mice; pointer events for touch and pen, which do not fire drag events.
+function dragRow(li, k) {
+  const o = ui.order, g = li.firstChild;
+  const mark = t => { for (const n of li.parentNode ? li.parentNode.children : []) n.classList.toggle("over", n === t); };
+  const end = () => { if (o.drag) { o.drag = null; renderQueue(); } };
+  const drop = to => { const from = o.drag; o.drag = null; if (from && to && from !== to) moveTo(from, () => (o.local || last.queue).findIndex(e => qref(e) === to)); else renderQueue(); };
+  const rowAt = e => { const n = document.elementFromPoint && document.elementFromPoint(e.clientX, e.clientY); return n && n.closest("ol.dq > li"); };
+  g.addEventListener("dragstart", e => {
+    if (o.busy) return e.preventDefault();
+    o.drag = k; li.classList.add("dragging");
+    if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", k); }
+  });
+  g.addEventListener("dragend", end);
+  li.addEventListener("dragover", e => { if (o.drag) { e.preventDefault(); mark(li); } });
+  li.addEventListener("drop", e => { if (o.drag) { e.preventDefault(); drop(k); } });
+  g.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || o.busy) return;
+    e.preventDefault(); o.drag = k; li.classList.add("dragging");
+    if (g.setPointerCapture) g.setPointerCapture(e.pointerId);
+  });
+  g.addEventListener("pointermove", e => { if (o.drag === k && e.pointerType !== "mouse") mark(rowAt(e)); });
+  g.addEventListener("pointerup", e => { if (o.drag === k && e.pointerType !== "mouse") { const t = rowAt(e); drop(t && t.dataset.ref); } });
+  g.addEventListener("pointercancel", end);
+}
 function queue(st) {
   const repos = st.repos || [], held = r => r.held || [], actions = canAct();
-  const busy = repos.filter(r => r.error || r.ready.length || held(r).length || r.inProgress.length || r.blocked.length);
-  const idle = repos.filter(r => !busy.includes(r)).map(r => r.name);
+  // Ready issues appear in the dispatch order; repo cards keep held, in progress, and blocked.
+  const busy = repos.filter(r => r.error || held(r).length || r.inProgress.length || r.blocked.length);
+  const idle = repos.filter(r => !busy.includes(r) && !r.ready.length).map(r => r.name);
   const row = (r, i) => { const rs = ui.rows.get(`${r.name}#${i.number}`); return el("li", {}, link(i.url, `#${i.number}`), ` ${i.title}`, rs && rs.path === "/api/deps-ok" ? result(rs) : null); };
   const bucket = (name, list, r, fn) => list.length ? [el("h3", { class: "muted small" }, `${name} (${list.length})`),
     el("ul", { class: "plain" }, list.map(i => fn(r, i)))] : el("p", { class: "muted small" }, `${name}: none`);
   if (!repos.length) return el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>");
-  return [
+  return [...orderSection(st, actions),
+    busy.length ? el("h2", {}, "By repo") : null,
     el("div", { class: "cols" }, busy.map(r => el("section", { class: "card" }, el("h3", {}, r.name),
       r.error ? el("p", { class: "st-bad" }, "✕ " + r.error) : null,
-      bucket(`Ready, labeled ${r.label}`, r.ready, r, row),
       held(r).length ? bucket("Held, waiting on dependencies", held(r), r, (r, i) => heldRow(r, i, actions)) : null,
       bucket("In progress", r.inProgress, r, row), bucket("Blocked", r.blocked, r, row)))),
     idle.length ? el("p", { class: "muted", style: "margin-top:1rem" }, `Nothing queued: ${idle.join(", ")}.`) : null,
@@ -220,8 +306,11 @@ function queue(st) {
 // Backlog tab. Its controls are static HTML so typing in the filter is never interrupted by a poll;
 // open answer forms, their text, and per-row results live in ui and are redrawn from it.
 // The Repos tab keeps its open New issue forms (issues) and their results (created) the same way, keyed by repo.
-const ui = { filter: "", hideEpics: true, forms: new Map(), rows: new Map(), userOpen: new Map(), issues: new Map(), created: new Map() };
-let last = null;
+// ui.order holds the dispatch-order edit state: the optimistic list, an in-flight save, its error, the
+// ref being dragged, and the sequence number of the last successful save.
+const ui = { filter: "", hideEpics: true, forms: new Map(), rows: new Map(), userOpen: new Map(), issues: new Map(), created: new Map(),
+  order: { local: null, busy: false, err: "", drag: null, saved: 0 } };
+let last = null, seq = 0;
 const canAct = () => !embedded && !!(last && last.actions);
 const isEpic = i => i.labels.some(l => l.toLowerCase() === "epic") || i.title.includes("EPIC");
 function matches(r, i) {
@@ -453,7 +542,7 @@ function renderRepos() {
   keepFocus(() => p.replaceChildren(...reposTab(last, Date.parse(last.generatedAt) || Date.now()).filter(Boolean)));
   if (open) p.querySelector("details").open = true;
 }
-function renderQueue() { if (last) keepFocus(() => document.getElementById("p-queue").replaceChildren(...[queue(last)].flat().filter(Boolean))); }
+function renderQueue() { if (last && !ui.order.drag) keepFocus(() => document.getElementById("p-queue").replaceChildren(...[queue(last)].flat().filter(Boolean))); }
 
 function select(name, focus) {
   if (!TABS.includes(name)) name = "work";
@@ -478,8 +567,9 @@ addEventListener("hashchange", () => select(location.hash.slice(1)));
 select(location.hash.slice(1));
 
 const embedded = JSON.parse(document.getElementById("state").textContent);
-const poll = () => fetch("/api/state").then(r => r.json()).then(render)
-  .catch(e => { document.getElementById("summary").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; });
+// A poll that started before the latest successful order save may carry the old order, so it is dropped.
+const poll = () => { const s = ++seq; return fetch("/api/state").then(r => r.json()).then(st => { if (s > ui.order.saved) render(st); })
+  .catch(e => { document.getElementById("summary").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; }); };
 if (embedded) {
   render(embedded);
 } else {

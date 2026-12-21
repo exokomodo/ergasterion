@@ -52,8 +52,17 @@ The last rule is a security boundary. Agents run with full access to your machin
 
 Two limits apply across all active repos:
 
-- **Concurrency.** Threads whose title starts with `[ergasterion]` and whose status is preparing, queued, starting, running, or waiting count against `maxConcurrent`. Eligible issues beyond the remaining slots wait for a later tick, oldest first.
+- **Concurrency.** Threads whose title starts with `[ergasterion]` and whose status is preparing, queued, starting, running, or waiting count against `maxConcurrent`. Eligible issues beyond the remaining slots wait for a later tick, in dispatch order (below).
 - **Usage ceiling.** If the repo's pinned provider, or any enabled provider when none is pinned, has a usage window at or above `usageCeilingPercent`, nothing is dispatched for that repo. Usage comes from T3's cache files in `~/.t3/caches` (or `$T3CODE_HOME/caches`).
+
+## Dispatch order
+
+Each tick puts every eligible issue across all active repos in one list and dispatches from the top until the free slots run out. The list is built in two parts:
+
+1. Issues you have placed, in the order you placed them. You set this order on the Queue tab of the dashboard.
+2. Every other eligible issue, taken in turn across repos in config order, oldest first within each repo. One repo with a long list therefore cannot starve the others: the first issue comes from the first repo, the second from the next repo, and so on.
+
+The order applies before the concurrency cap. A held issue keeps its place but is skipped, so being first never overrides a dependency, and it does not stop the issues after it. The order is stored in `queue-order.json` next to the config, read fresh on every tick, and written only when you change it from the dashboard. Issues in it that are no longer eligible (dispatched, closed, or unlabeled) are ignored, and are dropped from the file the next time you save the order. If the file cannot be read, the tick prints a warning and uses the default order.
 
 ## Dependencies
 
@@ -79,7 +88,7 @@ The labels on GitHub are the only record of what has been claimed. There is no l
 
 ## Configuration
 
-The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/Library/Application Support/ergasterion/config.json`). Set `ERGASTERION_CONFIG` to use another file. The result of the last tick is stored next to it in `last-tick.json` so the dashboard can show it.
+The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/Library/Application Support/ergasterion/config.json`). Set `ERGASTERION_CONFIG` to use another file. The result of the last tick is stored next to it in `last-tick.json` so the dashboard can show it, and the saved dispatch order in `queue-order.json`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -96,7 +105,7 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 The page has five tabs, and the selected one is kept in the URL hash (`#work`, `#queue`, `#backlog`, `#metrics`, `#repos`):
 
 - **Work**: a "Needs attention" block (blocked issues, held issues whose dependency was closed without being done or could not be checked, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, running assessments under "Assessing", and other threads in a collapsed list.
-- **Queue**: ready, held, in-progress, and blocked issues for each repo that has any. Each held issue lists what it waits on and, in the live dashboard, has a **Dispatch anyway** button. Idle repos are listed on one line.
+- **Queue**: the dispatch order first, one numbered list of ready issues across all repos exactly as the next tick takes them. Issues whose place you set are marked "pinned", and the ones that fit in the free slots are marked "next". In the live dashboard you can drag a row by its handle (mouse or touch), or use its **Top**, **Up**, and **Down** buttons, which are also the keyboard path. Any move saves the whole list as shown as your order. **Reset order** clears it after a confirmation, so every issue is taken in turn across repos again. Below the list, each repo that has any shows its held, in-progress, and blocked issues. Each held issue lists what it waits on and, in the live dashboard, has a **Dispatch anyway** button. Repos with nothing queued are listed on one line.
 - **Backlog**: every open issue that has none of the ready, `in-progress`, or `blocked` labels, grouped by repo, with a filter box and a "Hide epics" switch. An issue that the factory would skip even once it is ready (filed by someone outside the repository, or assigned to someone) says so on its row.
 - **Metrics**: counts of active, queued, held, in-progress, blocked, completed, and failed work, one usage gauge per provider usage window with the usage ceiling marked, and factory threads by status and by repo.
 - **Repos**: the active repos, their settings, and the dispatch limits. In the live dashboard each repo has a **New issue** button that opens a form for a title and an optional markdown description, and creates the issue on GitHub under your account. Check **Mark ready immediately** to add the repo's readiness label too, so the next tick dispatches it unless a dependency holds it.
@@ -110,7 +119,9 @@ Each backlog row has two buttons.
 
 An assessment is a T3 thread titled `[ergasterion:assess] owner/name#N: <title>`, started in the repo's checkout without a worktree. It writes no code and opens no pull request. It reads the issue and its comments, gives weight only to the owner, members, and collaborators, and decides whether the issue is safe for an agent to implement and merge on its own: every design question answered, nothing blocking it outside the repo, small enough for one pull request, verifiable by tests, and not a risky security or data change. If so, it comments with the settled scope and acceptance criteria and adds the readiness label. If not, it comments with the questions that remain. Assessment threads do not count against `maxConcurrent` or the factory thread metrics.
 
-The actions are POST endpoints (`/api/ready`, `/api/answer`, `/api/deps-ok`, and `/api/issue`) and are protected against requests from other websites open in your browser. Every request must have a `Host` of `127.0.0.1`, `localhost`, or `[::1]`, which blocks DNS rebinding and applies to the page and `/api/state` too. Requests that change anything must also be a POST with `Content-Type: application/json`, carry an `X-Ergasterion: 1` header, and have no `Origin` or one that matches the dashboard itself. The server sends no CORS headers, so a browser will not let another site send such a request. If `addr` is not a loopback address, the actions are turned off and the buttons are hidden. The static snapshot from `ergasterion dashboard` shows the backlog, held issues, and repos without buttons.
+The actions are POST endpoints (`/api/ready`, `/api/answer`, `/api/deps-ok`, `/api/issue`, and `/api/queue-order`) and are protected against requests from other websites open in your browser. Every request must have a `Host` of `127.0.0.1`, `localhost`, or `[::1]`, which blocks DNS rebinding and applies to the page and `/api/state` too. Requests that change anything must also be a POST with `Content-Type: application/json`, carry an `X-Ergasterion: 1` header, and have no `Origin` or one that matches the dashboard itself. The server sends no CORS headers, so a browser will not let another site send such a request. If `addr` is not a loopback address, the actions are turned off and the buttons are hidden. The static snapshot from `ergasterion dashboard` shows the backlog, the dispatch order, held issues, and repos without buttons.
+
+`/api/queue-order` takes `{"order": ["owner/name#N", ...]}`, the complete order of the issues you have placed, and answers with the resulting dispatch order in `queue`. It accepts at most 500 entries, each a well-formed reference to a repo in the active config, with no duplicates; anything else is answered with 400 and a message saying what to fix. Entries that are valid but no longer ready are dropped without an error, because the page may be a few seconds old. An empty list clears the order.
 
 The dashboard covers threads in active repos only, because `t3` has no command to list projects. It reads the local T3 installation only, so threads in linked T3 environments do not appear.
 
