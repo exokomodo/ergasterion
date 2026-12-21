@@ -51,6 +51,10 @@ func NewServer(f *Factory) *Server {
 		err := s.f.MarkReady(ctx, req.Repo, req.Number)
 		return map[string]any{"message": "labeled ready, dispatches on the next tick"}, err
 	}))
+	s.mux.HandleFunc("POST /api/deps-ok", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		err := s.f.DepsOK(ctx, req.Repo, req.Number)
+		return map[string]any{"message": "labeled deps-ok, dispatches on the next tick"}, err
+	}))
 	s.mux.HandleFunc("POST /api/answer", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
 		st, err := s.f.Answer(ctx, req.Repo, req.Number, req.Text)
 		msg := "answer posted, assessment started"

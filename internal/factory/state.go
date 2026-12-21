@@ -143,6 +143,7 @@ type RepoQueue struct {
 	Ready      []IssueRef     `json:"ready"`
 	InProgress []IssueRef     `json:"inProgress"`
 	Blocked    []IssueRef     `json:"blocked"`
+	Held       []HeldIssue    `json:"held"` // ready, but waiting on unresolved dependencies
 	Backlog    []BacklogIssue `json:"backlog"`
 	Error      string         `json:"error,omitempty"`
 }
@@ -230,6 +231,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		terr    error
 		issues  []Issue
 		ierr    error
+		held    map[int][]Blocker
 	}
 	res := make([]fetched, len(repos))
 	var wg sync.WaitGroup
@@ -239,6 +241,14 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			defer wg.Done()
 			res[i].threads, res[i].terr = f.Threads(ctx, r.Path)
 			res[i].issues, res[i].ierr = f.openIssues(ctx, r)
+			res[i].held = map[int][]Blocker{}
+			for _, is := range res[i].issues {
+				if SkipReason(is, r.Label) == "" {
+					if bs := f.blockers(ctx, r, is); len(bs) > 0 {
+						res[i].held[is.Number] = bs
+					}
+				}
+			}
 		}(i, r)
 	}
 	wg.Wait()
@@ -261,7 +271,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			st.Threads = append(st.Threads, tv)
 		}
 		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: r.Provider, Model: r.Model,
-			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Backlog: []BacklogIssue{}}
+			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Held: []HeldIssue{}, Backlog: []BacklogIssue{}}
 		if res[i].ierr != nil {
 			q.Error = res[i].ierr.Error()
 		}
@@ -275,6 +285,8 @@ func (f *Factory) BuildState(ctx context.Context) State {
 				q.Blocked = append(q.Blocked, ref)
 			case is.has(labelInProgress):
 				q.InProgress = append(q.InProgress, ref)
+			case res[i].held[is.Number] != nil:
+				q.Held = append(q.Held, HeldIssue{Number: is.Number, Title: is.Title, URL: is.HTMLURL, Blockers: res[i].held[is.Number]})
 			case is.has(r.Label):
 				q.Ready = append(q.Ready, ref)
 			default:

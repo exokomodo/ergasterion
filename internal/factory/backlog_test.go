@@ -124,7 +124,7 @@ func TestIssuesPaginate(t *testing.T) {
 func TestIssueCacheTTLAndInvalidate(t *testing.T) {
 	f, fr, _ := harness(t, []Issue{issue(1)}, nil, nil)
 	ctx := context.Background()
-	apiCalls := func() int { return len(fr.called("gh api")) }
+	apiCalls := func() int { return len(fr.called("gh api repos/o/r/issues?")) }
 	f.BuildState(ctx)
 	f.BuildState(ctx)
 	if n := apiCalls(); n != 1 {
@@ -182,9 +182,9 @@ func TestMarkReady(t *testing.T) {
 	if e := fr.called("gh issue edit"); len(e) != 1 || e[0] != "gh issue edit 2 -R o/r --add-label ready" {
 		t.Fatalf("edit call wrong: %v", e)
 	}
-	before := len(fr.called("gh api"))
+	before := len(fr.called("gh api repos/o/r/issues?"))
 	srv.State(context.Background())
-	if len(fr.called("gh api")) != before+1 {
+	if len(fr.called("gh api repos/o/r/issues?")) != before+1 {
 		t.Fatal("an action must invalidate the issue and state caches")
 	}
 }

@@ -11,6 +11,7 @@ import (
 var factoryLabels = []struct{ name, color, desc string }{
 	{labelInProgress, "fbca04", "An ergasterion agent is working on this"},
 	{labelBlocked, "d73a4a", "An ergasterion agent could not finish this"},
+	{labelDepsOK, "c5def5", "Dispatch even if dependencies are unresolved"},
 }
 
 // MissingLabels returns which of the factory labels (plus ready) the repo lacks.
@@ -24,7 +25,7 @@ func (f *Factory) MissingLabels(ctx context.Context, r Repo) ([]string, error) {
 		set[l.Name] = true
 	}
 	var missing []string
-	for _, n := range []string{r.Label, labelInProgress, labelBlocked} {
+	for _, n := range []string{r.Label, labelInProgress, labelBlocked, labelDepsOK} {
 		if !set[n] {
 			missing = append(missing, n)
 		}

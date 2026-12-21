@@ -54,6 +54,7 @@ type Factory struct {
 
 	imu    sync.Mutex
 	icache map[string]issueEntry // open issues by repo name, see openIssues
+	dcache map[string]rawEntry   // gh api dependency lookups by path, see ghCached
 }
 
 // FindT3 locates the t3 binary.
@@ -101,6 +102,7 @@ type User struct {
 type Issue struct {
 	Number            int              `json:"number"`
 	Title             string           `json:"title"`
+	Body              string           `json:"body"`
 	State             string           `json:"state"`
 	HTMLURL           string           `json:"html_url"`
 	CreatedAt         time.Time        `json:"created_at"`
@@ -276,6 +278,8 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 		fmt.Fprintln(f.Out, line)
 	}
 	defer f.remember(res)
+	// Dispatch decisions use fresh dependency state; lookups are still shared within the tick.
+	f.InvalidateIssues()
 
 	if len(f.Config.Repos) == 0 {
 		err := errors.New("no active repos: run `ergasterion repo add <path>`")
@@ -323,6 +327,11 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 	say("%d factory thread(s) active, limit %d, %d eligible issue(s)", active, f.Config.MaxConcurrent, len(cands))
 	for _, c := range cands {
 		ref := fmt.Sprintf("%s#%d", c.repo.Name, c.issue.Number)
+		// Held issues take no slot and do not stop later ones; they dispatch once their blockers resolve.
+		if bs := f.blockers(ctx, c.repo, c.issue); len(bs) > 0 {
+			say("hold %s: waiting on %s", ref, describe(bs))
+			continue
+		}
 		if slots <= 0 {
 			say("defer %s: concurrency cap (%d) reached", ref, f.Config.MaxConcurrent)
 			continue

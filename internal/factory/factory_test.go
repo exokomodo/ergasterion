@@ -147,8 +147,10 @@ func harness(t *testing.T, issues []Issue, threads []Thread, startErr error) (*F
 	threadsJSON, _ := json.Marshal(threads)
 	fr := &fakeRun{respond: func(cmd string) (string, error) {
 		switch {
-		case strings.HasPrefix(cmd, "gh api repos/o/r/issues"):
+		case strings.HasPrefix(cmd, "gh api repos/o/r/issues?"):
 			return string(issuesJSON), nil
+		case strings.Contains(cmd, "/dependencies/blocked_by"):
+			return "[]", nil
 		case strings.HasPrefix(cmd, "t3 thread list"):
 			return string(threadsJSON), nil
 		case strings.HasPrefix(cmd, "t3 thread start"):

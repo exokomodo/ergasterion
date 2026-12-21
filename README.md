@@ -24,7 +24,7 @@ ergasterion tick --dry-run           # show what would be dispatched
 ergasterion run                      # dispatch on an interval and serve http://127.0.0.1:7373
 ```
 
-`repo add` looks up the repository's `owner/name` and default branch with `gh repo view`, creates the `ready`, `in-progress`, and `blocked` labels if they are missing, and registers the checkout as a T3 project if T3 does not know it yet. Pass `--label` to use a different readiness label, and `--provider ID --model SLUG` together to pin the T3 provider and model for that repo.
+`repo add` looks up the repository's `owner/name` and default branch with `gh repo view`, creates the `ready`, `in-progress`, `blocked`, and `deps-ok` labels if they are missing, and registers the checkout as a T3 project if T3 does not know it yet. Pass `--label` to use a different readiness label, and `--provider ID --model SLUG` together to pin the T3 provider and model for that repo.
 
 Other commands:
 
@@ -55,6 +55,19 @@ Two limits apply across all active repos:
 - **Concurrency.** Threads whose title starts with `[ergasterion]` and whose status is preparing, queued, starting, running, or waiting count against `maxConcurrent`. Eligible issues beyond the remaining slots wait for a later tick, oldest first.
 - **Usage ceiling.** If the repo's pinned provider, or any enabled provider when none is pinned, has a usage window at or above `usageCeilingPercent`, nothing is dispatched for that repo. Usage comes from T3's cache files in `~/.t3/caches` (or `$T3CODE_HOME/caches`).
 
+## Dependencies
+
+A ready issue that passes the rules above is held while anything it depends on is unresolved. Its dependencies come from two places, merged and de-duplicated:
+
+- GitHub's native "blocked by" links on the issue, which may point at other repositories.
+- The issue body. A phrase such as `depends on`, `blocked on`, `blocked by`, `requires`, `needs`, `follows`, or `after`, followed by one or more references (`#12`, `owner/name#12`, or a GitHub issue or pull request URL), counts. "Needs #1, #2 and #3" names three. Comments, code blocks, inline code, and references to the issue itself are ignored.
+
+A dependency is resolved when it is a closed issue that was not closed as not planned, or a merged pull request. An open issue or pull request keeps the issue waiting. An issue closed as not planned, a pull request closed without merging, or one whose state cannot be fetched also keeps it held, and the dashboard lists those under "Needs attention" because the owner has to decide.
+
+A held issue does not use a concurrency slot or delay other issues. The tick prints `hold owner/name#N: waiting on #A (open)`, and nothing changes on GitHub, so the issue dispatches by itself on the first tick after its dependencies resolve. To dispatch it anyway, add the `deps-ok` label, which skips the check, or press **Dispatch anyway** on the Queue tab, which adds that label for you.
+
+Dependency lookups are made only for issues that would otherwise be dispatched, and are cached for sixty seconds alongside the issue lists.
+
 ## Label lifecycle
 
 The labels on GitHub are the only record of what has been claimed. There is no local database.
@@ -82,10 +95,10 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 
 The page has five tabs, and the selected one is kept in the URL hash (`#work`, `#queue`, `#backlog`, `#metrics`, `#repos`):
 
-- **Work**: a "Needs attention" block (blocked issues, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, running assessments under "Assessing", and other threads in a collapsed list.
-- **Queue**: ready, in-progress, and blocked issues for each repo that has any. Idle repos are listed on one line.
+- **Work**: a "Needs attention" block (blocked issues, held issues whose dependency was closed without being done or could not be checked, failed or interrupted factory threads, threads waiting for input, usage at the ceiling, errors), the active factory threads, recently finished ones, running assessments under "Assessing", and other threads in a collapsed list.
+- **Queue**: ready, held, in-progress, and blocked issues for each repo that has any. Each held issue lists what it waits on and, in the live dashboard, has a **Dispatch anyway** button. Idle repos are listed on one line.
 - **Backlog**: every open issue that has none of the ready, `in-progress`, or `blocked` labels, grouped by repo, with a filter box and a "Hide epics" switch. An issue that the factory would skip even once it is ready (filed by someone outside the repository, or assigned to someone) says so on its row.
-- **Metrics**: counts of active, queued, in-progress, blocked, completed, and failed work, one usage gauge per provider usage window with the usage ceiling marked, and factory threads by status and by repo.
+- **Metrics**: counts of active, queued, held, in-progress, blocked, completed, and failed work, one usage gauge per provider usage window with the usage ceiling marked, and factory threads by status and by repo.
 - **Repos**: the active repos, their settings, and the dispatch limits.
 
 ### Backlog actions
@@ -97,7 +110,7 @@ Each backlog row has two buttons.
 
 An assessment is a T3 thread titled `[ergasterion:assess] owner/name#N: <title>`, started in the repo's checkout without a worktree. It writes no code and opens no pull request. It reads the issue and its comments, gives weight only to the owner, members, and collaborators, and decides whether the issue is safe for an agent to implement and merge on its own: every design question answered, nothing blocking it outside the repo, small enough for one pull request, verifiable by tests, and not a risky security or data change. If so, it comments with the settled scope and acceptance criteria and adds the readiness label. If not, it comments with the questions that remain. Assessment threads do not count against `maxConcurrent` or the factory thread metrics.
 
-The actions are POST endpoints (`/api/ready` and `/api/answer`) and are protected against requests from other websites open in your browser. Every request must have a `Host` of `127.0.0.1`, `localhost`, or `[::1]`, which blocks DNS rebinding and applies to the page and `/api/state` too. Requests that change anything must also be a POST with `Content-Type: application/json`, carry an `X-Ergasterion: 1` header, and have no `Origin` or one that matches the dashboard itself. The server sends no CORS headers, so a browser will not let another site send such a request. If `addr` is not a loopback address, the actions are turned off and the buttons are hidden. The static snapshot from `ergasterion dashboard` shows the backlog without buttons.
+The actions are POST endpoints (`/api/ready`, `/api/answer`, and `/api/deps-ok`) and are protected against requests from other websites open in your browser. Every request must have a `Host` of `127.0.0.1`, `localhost`, or `[::1]`, which blocks DNS rebinding and applies to the page and `/api/state` too. Requests that change anything must also be a POST with `Content-Type: application/json`, carry an `X-Ergasterion: 1` header, and have no `Origin` or one that matches the dashboard itself. The server sends no CORS headers, so a browser will not let another site send such a request. If `addr` is not a loopback address, the actions are turned off and the buttons are hidden. The static snapshot from `ergasterion dashboard` shows the backlog and held issues without buttons.
 
 The dashboard covers threads in active repos only, because `t3` has no command to list projects. It reads the local T3 installation only, so threads in linked T3 environments do not appear.
 

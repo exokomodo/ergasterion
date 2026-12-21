@@ -43,10 +43,10 @@ func (f *Factory) openIssues(ctx context.Context, r Repo) ([]Issue, error) {
 	return is, nil
 }
 
-// InvalidateIssues drops cached issue lists (after a tick or an action changed labels).
+// InvalidateIssues drops cached issue lists and dependency lookups (after a tick or an action changed labels).
 func (f *Factory) InvalidateIssues() {
 	f.imu.Lock()
-	f.icache = nil
+	f.icache, f.dcache = nil, nil
 	f.imu.Unlock()
 }
 

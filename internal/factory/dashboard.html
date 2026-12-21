@@ -45,7 +45,8 @@ th { font-weight: 600; color: var(--muted); font-size: .8rem; } td.n { font-vari
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; }
 details > summary { cursor: pointer; color: var(--muted); } details { margin-top: 1.5rem; }
 code, pre { font-size: .85rem; } pre { white-space: pre-wrap; margin: .5rem 0 0; }
-ul.plain { list-style: none; padding: 0; margin: .25rem 0 .75rem; } ul.plain li { margin: .2rem 0; }
+ul.plain { list-style: none; padding: 0; margin: .25rem 0 .75rem; } ul.plain li { margin: .2rem 0; overflow-wrap: anywhere; }
+ul.plain li.held { margin: .5rem 0; }
 .bl-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .5rem 0 .25rem; }
 input[type=search], textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
 input[type=search] { flex: 1 1 14rem; min-width: 0; }
@@ -56,7 +57,7 @@ ul.bl-list { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap
 .acts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
 button.b { font: inherit; font-size: .85rem; padding: .25rem .7rem; border: 1px solid var(--ring); border-radius: 6px; background: var(--page); color: var(--fg); cursor: pointer; }
 button.b.main { font-weight: 600; border-color: var(--accent); }
-button.b:disabled { opacity: .5; cursor: default; }
+button.b:disabled, button.b[aria-disabled=true] { opacity: .5; cursor: default; }
 button.b:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ans { display: grid; gap: .4rem; margin-top: .6rem; } .ans textarea { width: 100%; min-height: 6rem; resize: vertical; }
 </style>
@@ -85,11 +86,11 @@ button.b:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2
 <span id="bl-count" class="muted small"></span>
 </div>
 <div id="bl-list"></div>
-<p id="live" class="sr" aria-live="polite"></p>
 </section>
 <section role="tabpanel" id="p-metrics" aria-labelledby="t-metrics"></section>
 <section role="tabpanel" id="p-repos" aria-labelledby="t-repos"></section>
 </main>
+<p id="live" class="sr" aria-live="polite"></p>
 <script id="state" type="application/json">null</script>
 <script>
 "use strict";
@@ -148,6 +149,9 @@ function attention(st, now) {
   for (const r of st.repos || []) {
     if (r.error) items.push([el("span", { class: "st st-bad" }, "✕ error"), ` ${r.name}: ${r.error}`]);
     for (const i of r.blocked || []) items.push([el("span", { class: "st st-bad" }, "✕ blocked"), " ", link(i.url, `${r.name}#${i.number}`), ` ${i.title}`]);
+    // An open blocker is normal waiting; only a failed check or a blocker closed without being done needs the owner.
+    for (const i of r.held || []) for (const b of i.blockers) if (b.reason)
+      items.push([el("span", { class: "st st-wait" }, "◆ held"), " ", link(i.url, `${r.name}#${i.number}`), ` ${b.reason}`]);
   }
   for (const t of st.threads || []) {
     if (t.factory && FAILED.includes(t.status) && now - Date.parse(t.updatedAt) <= WEEK)
@@ -181,16 +185,32 @@ function work(st, now, att) {
   ];
 }
 
+// A held issue lists its blockers and, in the live dashboard, offers Dispatch anyway (adds deps-ok).
+function heldRow(r, i, actions) {
+  const key = `${r.name}#${i.number}`, rs = ui.rows.get(key) || {};
+  return el("li", { class: "held" }, link(i.url, `#${i.number}`), ` ${i.title}`,
+    el("div", { class: "meta muted small" }, el("span", { class: "st st-wait" }, "◆ waiting on"),
+      i.blockers.flatMap((b, n) => [n ? ", " : " ", link(b.url, b.ref), ` ${b.state}`])),
+    i.blockers.filter(b => b.reason).map(b => el("div", { class: "small" }, b.reason)),
+    // aria-disabled rather than disabled while busy, so keyboard focus stays on the button.
+    actions ? el("div", { class: "acts" }, btn("Dispatch anyway", () => (ui.rows.get(key) || {}).busy || act(r, i, "/api/deps-ok"),
+      { "aria-disabled": rs.busy ? "true" : null, "data-focus": "depsok:" + key })) : null,
+    result(rs));
+}
 function queue(st) {
-  const repos = st.repos || [], busy = repos.filter(r => r.error || r.ready.length || r.inProgress.length || r.blocked.length);
+  const repos = st.repos || [], held = r => r.held || [], actions = canAct();
+  const busy = repos.filter(r => r.error || r.ready.length || held(r).length || r.inProgress.length || r.blocked.length);
   const idle = repos.filter(r => !busy.includes(r)).map(r => r.name);
-  const bucket = (name, list) => list.length ? [el("h3", { class: "muted small" }, `${name} (${list.length})`),
-    el("ul", { class: "plain" }, list.map(i => el("li", {}, link(i.url, `#${i.number}`), ` ${i.title}`)))] : el("p", { class: "muted small" }, `${name}: none`);
+  const row = (r, i) => { const rs = ui.rows.get(`${r.name}#${i.number}`); return el("li", {}, link(i.url, `#${i.number}`), ` ${i.title}`, rs && rs.path === "/api/deps-ok" ? result(rs) : null); };
+  const bucket = (name, list, r, fn) => list.length ? [el("h3", { class: "muted small" }, `${name} (${list.length})`),
+    el("ul", { class: "plain" }, list.map(i => fn(r, i)))] : el("p", { class: "muted small" }, `${name}: none`);
   if (!repos.length) return el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>");
   return [
     el("div", { class: "cols" }, busy.map(r => el("section", { class: "card" }, el("h3", {}, r.name),
       r.error ? el("p", { class: "st-bad" }, "✕ " + r.error) : null,
-      bucket(`Ready, labeled ${r.label}`, r.ready), bucket("In progress", r.inProgress), bucket("Blocked", r.blocked)))),
+      bucket(`Ready, labeled ${r.label}`, r.ready, r, row),
+      held(r).length ? bucket("Held, waiting on dependencies", held(r), r, (r, i) => heldRow(r, i, actions)) : null,
+      bucket("In progress", r.inProgress, r, row), bucket("Blocked", r.blocked, r, row)))),
     idle.length ? el("p", { class: "muted", style: "margin-top:1rem" }, `Nothing queued: ${idle.join(", ")}.`) : null,
   ];
 }
@@ -216,9 +236,9 @@ function result(rs) {
   return rs.msg ? el("p", { class: "small st " + (rs.ok ? "st-ok" : "st-bad") }, (rs.ok ? "✓ " : "✕ ") + rs.msg, rs.link ? [" ", link(rs.link, "Open thread")] : null) : null;
 }
 async function act(r, i, path, text) {
-  const key = `${r.name}#${i.number}`, base = { repo: r.name, number: i.number, title: i.title, url: i.url };
+  const key = `${r.name}#${i.number}`, base = { repo: r.name, number: i.number, title: i.title, url: i.url, path };
   ui.rows.set(key, { ...base, busy: true });
-  renderBacklog();
+  renderBacklog(); renderQueue();
   let rs;
   try {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Ergasterion": "1" },
@@ -231,7 +251,7 @@ async function act(r, i, path, text) {
   } catch (e) { rs = { ok: false, msg: e.message || String(e) }; }
   ui.rows.set(key, { ...base, ...rs });
   document.getElementById("live").textContent = `${key}: ${rs.msg}`;
-  renderBacklog();
+  renderBacklog(); renderQueue();
   if (!embedded) poll();
 }
 function backlogRow(r, i, actions) {
@@ -276,7 +296,7 @@ function renderBacklog() {
   const groups = repos.map(r => {
     const bl = r.backlog || [];
     return { r, bl, items: bl.filter(i => matches(r, i)),
-      ghosts: [...ui.rows.values()].filter(g => g.repo === r.name && !g.busy && g.msg && !bl.some(i => i.number === g.number)) };
+      ghosts: [...ui.rows.values()].filter(g => g.repo === r.name && g.path !== "/api/deps-ok" && !g.busy && g.msg && !bl.some(i => i.number === g.number)) };
   });
   const full = groups.filter(g => g.bl.length || g.ghosts.length || g.r.error), empty = groups.filter(g => !full.includes(g)).map(g => g.r.name);
   document.getElementById("bl-count").textContent = `${sum(groups, g => g.items.length)} of ${sum(groups, g => g.bl.length)} shown`;
@@ -327,6 +347,7 @@ function metrics(st, now) {
     el("div", { class: "tiles" },
       tile(`${L.activeFactoryThreads} / ${L.maxConcurrent}`, "Active agents"),
       tile(sum(repos, r => r.ready.length), "Ready to dispatch"),
+      tile(sum(repos, r => (r.held || []).length), "Held"),
       tile(sum(repos, r => r.inProgress.length), "In progress"),
       tile(sum(repos, r => r.blocked.length), "Blocked"),
       tile(s.completed24h || 0, "Completed, 24h"),
@@ -345,10 +366,10 @@ function reposTab(st, now) {
   const L = st.limits, t = st.lastTick;
   return [
     (st.repos || []).length ? el("div", { class: "scroll" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "Held", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
       el("tbody", {}, st.repos.map(r => el("tr", {}, el("td", {}, r.name), el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
         el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
-        [r.ready, r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))))))) : el("p", { class: "muted" }, "No active repos."),
+        [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))))))) : el("p", { class: "muted" }, "No active repos."),
     el("h2", {}, "Limits"),
     el("p", {}, `At most ${L.maxConcurrent} concurrent factory threads. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
     el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
@@ -361,18 +382,20 @@ function render(st) {
   last = st;
   const now = Date.parse(st.generatedAt) || Date.now(), L = st.limits, repos = st.repos || [], t = st.lastTick, att = attention(st, now);
   const ready = sum(repos, r => r.ready.length);
-  document.getElementById("summary").textContent = `${L.activeFactoryThreads} of ${L.maxConcurrent} agents running, ${ready} queued, ` +
+  document.getElementById("summary").textContent = `${L.activeFactoryThreads} of ${L.maxConcurrent} agents running, ${ready} queued, ${sum(repos, r => (r.held || []).length)} held, ` +
     `${sum(repos, r => r.blocked.length)} blocked, ` + (t ? `last tick ${ago(t.at, Date.now())}` : "no tick yet") +
     (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
   const open = new Set([...document.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));
   const fill = (id, kids) => document.getElementById(id).replaceChildren(...[kids].flat().filter(Boolean));
-  fill("p-work", work(st, now, att)); fill("p-queue", queue(st)); fill("p-metrics", metrics(st, now)); fill("p-repos", reposTab(st, now));
+  fill("p-work", work(st, now, att)); renderQueue(); fill("p-metrics", metrics(st, now)); fill("p-repos", reposTab(st, now));
   for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
   renderBacklog();
   const badge = (id, n, dot) => document.getElementById(id).replaceChildren(id.slice(2)[0].toUpperCase() + id.slice(3),
     n ? el("span", { class: "badge" }, String(n)) : "", dot ? el("span", { class: "dot", title: "Needs attention" }, "▲", el("span", { class: "sr" }, " needs attention")) : "");
   badge("t-work", L.activeFactoryThreads, att.length); badge("t-queue", ready); badge("t-backlog", sum(repos, r => (r.backlog || []).length)); badge("t-metrics"); badge("t-repos");
 }
+
+function renderQueue() { if (last) keepFocus(() => document.getElementById("p-queue").replaceChildren(...[queue(last)].flat().filter(Boolean))); }
 
 function select(name, focus) {
   if (!TABS.includes(name)) name = "work";
