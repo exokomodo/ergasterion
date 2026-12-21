@@ -15,3 +15,5 @@ Steps:
 If you cannot finish, or checks stay red after reasonable attempts, comment on the issue explaining what blocked you, run `gh issue edit {{.Number}} --repo {{.Repo}} --remove-label in-progress --add-label blocked`, and stop.
 
 Never force-push `{{.Base}}`. Never merge with failing or pending checks.
+
+As your very last step, whether you finished or stopped blocked, settle this thread: call the T3 Code tool `t3_thread_organize` with action `settle` and no thread id. If you do not have that tool, skip this step.
