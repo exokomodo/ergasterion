@@ -18,6 +18,9 @@ func TestParseDeps(t *testing.T) {
 		want []string
 	}{
 		{"Follows #3600.", []string{"o/r#3600"}},
+		{"Waits for #5228 and for the owner's choice recorded in the design", []string{"o/r#5228"}},
+		{"Waiting on #7", []string{"o/r#7"}},
+		{"waits on o/x#9", []string{"o/x#9"}},
 		{"Needs #3594, #3595, #3596 and #3597", []string{"o/r#3594", "o/r#3595", "o/r#3596", "o/r#3597"}},
 		{"Blocked on #4211", []string{"o/r#4211"}},
 		{"Depends on #12", []string{"o/r#12"}},

@@ -75,7 +75,7 @@ The order applies before the limits. A held issue keeps its place but is skipped
 A ready issue that passes the rules above is held while anything it depends on is unresolved. Its dependencies come from two places, merged and de-duplicated:
 
 - GitHub's native "blocked by" links on the issue, which may point at other repositories.
-- The issue body. A phrase such as `depends on`, `blocked on`, `blocked by`, `requires`, `needs`, `follows`, or `after`, followed by one or more references (`#12`, `owner/name#12`, or a GitHub issue or pull request URL), counts. "Needs #1, #2 and #3" names three. Comments, code blocks, inline code, and references to the issue itself are ignored.
+- The issue body. A phrase such as `depends on`, `blocked on`, `blocked by`, `requires`, `needs`, `follows`, `after`, `waits for`, or `waiting on`, followed by one or more references (`#12`, `owner/name#12`, or a GitHub issue or pull request URL), counts. "Needs #1, #2 and #3" names three. Comments, code blocks, inline code, and references to the issue itself are ignored.
 
 A dependency is resolved when it is a closed issue that was not closed as not planned, or a merged pull request. An open issue or pull request keeps the issue waiting. An issue closed as not planned, a pull request closed without merging, or one whose state cannot be fetched also keeps it held, and the dashboard lists those under "Needs attention" because the owner has to decide.
 

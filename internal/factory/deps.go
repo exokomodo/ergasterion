@@ -22,7 +22,7 @@ type depRef struct {
 var (
 	codeRe = regexp.MustCompile("(?s)```.*?(?:```|$)|~~~.*?(?:~~~|$)|`[^`\n]*`")
 	refPat = `(?:https?://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+\b|(?:\b[\w.-]+/[\w.-]+)?#\d+\b)`
-	listRe = regexp.MustCompile(`(?i)\b(?:depends\s+on|blocked\s+on|blocked\s+by|requires|needs|follows|after):?\s+` +
+	listRe = regexp.MustCompile(`(?i)\b(?:depends\s+on|blocked\s+on|blocked\s+by|requires|needs|follows|after|wait(?:s|ing)?\s+(?:for|on)):?\s+` +
 		refPat + `(?:(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)` + refPat + `)*`)
 	refRe = regexp.MustCompile(`https?://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)|(?:\b([\w.-]+/[\w.-]+))?#(\d+)`)
 )
