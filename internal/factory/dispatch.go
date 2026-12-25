@@ -22,10 +22,47 @@ import (
 // Every gh and t3 call goes through one of these so tests can fake it.
 type Runner func(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error)
 
+type envKey struct{}
+
+func withEnv(ctx context.Context, kv ...string) context.Context {
+	if len(kv) == 0 {
+		return ctx
+	}
+	cur := envFrom(ctx)
+	next := make([]string, len(cur)+len(kv))
+	copy(next, cur)
+	copy(next[len(cur):], kv)
+	return context.WithValue(ctx, envKey{}, next)
+}
+
+func envFrom(ctx context.Context) []string {
+	v, _ := ctx.Value(envKey{}).([]string)
+	return v
+}
+
 // ExecRunner is the real Runner. Errors include the command's stderr.
 func ExecRunner(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	if extra := envFrom(ctx); len(extra) > 0 {
+		drop := make(map[string]bool, len(extra)+1)
+		for _, kv := range extra {
+			if k, _, ok := strings.Cut(kv, "="); ok {
+				drop[k] = true
+				if k == "GH_TOKEN" {
+					drop["GITHUB_TOKEN"] = true
+				}
+			}
+		}
+		var env []string
+		for _, kv := range os.Environ() {
+			k, _, _ := strings.Cut(kv, "=")
+			if !drop[k] {
+				env = append(env, kv)
+			}
+		}
+		cmd.Env = append(env, extra...)
+	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -54,6 +91,53 @@ type Factory struct {
 	imu    sync.Mutex
 	icache map[string]issueEntry // open issues by repo name, see openIssues
 	dcache map[string]rawEntry   // gh api dependency lookups by path, see ghCached
+	pcache map[string]permEntry  // repo viewerPermission lookups by repo name
+
+	tmu     sync.Mutex
+	tokUser string
+	tokVal  string
+	tokAt   time.Time
+}
+
+const ghTokenTTL = 10 * time.Minute
+
+// InvalidateToken clears the cached GitHub CLI token.
+func (f *Factory) InvalidateToken() {
+	f.tmu.Lock()
+	f.tokUser, f.tokVal, f.tokAt = "", "", time.Time{}
+	f.tmu.Unlock()
+}
+
+// ghToken returns a cached token for user via `gh auth token --user <user>`.
+// Holding tmu across the call serializes concurrent lookups and avoids racing token refreshes.
+func (f *Factory) ghToken(ctx context.Context, user string) (string, error) {
+	f.tmu.Lock()
+	defer f.tmu.Unlock()
+	if f.tokUser == user && f.tokVal != "" && time.Since(f.tokAt) < ghTokenTTL {
+		return f.tokVal, nil
+	}
+	out, err := f.Run(ctx, "", "", f.GH, "auth", "token", "--user", user)
+	if err != nil {
+		return "", err
+	}
+	tok := strings.TrimSpace(string(out))
+	if tok == "" {
+		return "", fmt.Errorf("empty token returned for %s: run `gh auth login`", user)
+	}
+	f.tokUser, f.tokVal, f.tokAt = user, tok, time.Now()
+	return tok, nil
+}
+
+// ghRun executes f.GH, pinning GH_TOKEN in the call's context when Config.GHUser is set.
+func (f *Factory) ghRun(ctx context.Context, dir, stdin string, args ...string) ([]byte, error) {
+	if f.Config != nil && f.Config.GHUser != "" {
+		tok, err := f.ghToken(ctx, f.Config.GHUser)
+		if err != nil {
+			return nil, fmt.Errorf("github account %s: %w", f.Config.GHUser, err)
+		}
+		ctx = withEnv(ctx, "GH_TOKEN="+tok)
+	}
+	return f.Run(ctx, dir, stdin, f.GH, args...)
 }
 
 // FindT3 locates the t3 binary.
@@ -216,7 +300,7 @@ func Slug(s string) string {
 }
 
 func (f *Factory) ghJSON(ctx context.Context, v any, args ...string) error {
-	out, err := f.Run(ctx, "", "", f.GH, args...)
+	out, err := f.ghRun(ctx, "", "", args...)
 	if err != nil {
 		return err
 	}
@@ -229,7 +313,7 @@ func (f *Factory) Issues(ctx context.Context, r Repo, label string) ([]Issue, er
 	if label != "" {
 		q.Set("labels", label)
 	}
-	out, err := f.Run(ctx, "", "", f.GH, "api", "repos/"+r.Name+"/issues?"+q.Encode(), "--paginate")
+	out, err := f.ghRun(ctx, "", "", "api", "repos/"+r.Name+"/issues?"+q.Encode(), "--paginate")
 	if err != nil {
 		return nil, err
 	}
@@ -368,15 +452,70 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 	return res, nil
 }
 
+const maxBranchAttempts = 10
+
+func (f *Factory) takenBranches(ctx context.Context, repoPath string) map[string]bool {
+	out, err := f.Run(ctx, repoPath, "", "git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil
+	}
+	taken := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if name, ok := strings.CutPrefix(line, "refs/heads/"); ok {
+			taken[name] = true
+		} else if rest, ok := strings.CutPrefix(line, "refs/remotes/"); ok {
+			if _, name, ok := strings.Cut(rest, "/"); ok && name != "" && name != "HEAD" {
+				taken[name] = true
+			}
+		}
+	}
+	return taken
+}
+
+func nextFreeBranch(base string, taken map[string]bool) string {
+	if !taken[base] {
+		return base
+	}
+	for n := 2; n <= 999; n++ {
+		cand := fmt.Sprintf("%s-%d", base, n)
+		if !taken[cand] {
+			return cand
+		}
+	}
+	return fmt.Sprintf("%s-%d", base, time.Now().Unix())
+}
+
+func isBranchExistsErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "branch") && strings.Contains(s, "already exists")
+}
+
 func (f *Factory) dispatch(ctx context.Context, r Repo, is Issue) (string, error) {
 	num := fmt.Sprint(is.Number)
 	// The label on GitHub is the claim; there is no local database.
-	if _, err := f.Run(ctx, "", "", f.GH, "issue", "edit", num, "--repo", r.Name, "--add-label", labelInProgress); err != nil {
+	if _, err := f.ghRun(ctx, "", "", "issue", "edit", num, "--repo", r.Name, "--add-label", labelInProgress); err != nil {
 		return "", fmt.Errorf("claim failed, nothing started: %w", err)
 	}
-	branch := num + "_" + Slug(is.Title)
-	prompt, err := WorkerPrompt(r, is, branch)
-	if err == nil {
+	base := num + "_" + Slug(is.Title)
+	taken := f.takenBranches(ctx, r.Path)
+	if taken == nil {
+		taken = map[string]bool{}
+	}
+	var err error
+	for attempt := 0; attempt < maxBranchAttempts; attempt++ {
+		branch := nextFreeBranch(base, taken)
+		var prompt string
+		prompt, err = f.workerPrompt(r, is, branch)
+		if err != nil {
+			break
+		}
 		args := []string{"thread", "start", r.Path, "-",
 			"--title", fmt.Sprintf("%s %s#%d: %s", TitlePrefix, r.Name, is.Number, is.Title),
 			"--worktree", r.DefaultBranch, "--branch", branch, "--json"}
@@ -387,8 +526,12 @@ func (f *Factory) dispatch(ctx context.Context, r Repo, is Issue) (string, error
 		if out, err = f.Run(ctx, r.Path, prompt, f.T3, args...); err == nil {
 			return threadID(out), nil
 		}
+		if !isBranchExistsErr(err) {
+			break
+		}
+		taken[branch] = true
 	}
-	if _, rerr := f.Run(ctx, "", "", f.GH, "issue", "edit", num, "--repo", r.Name, "--remove-label", labelInProgress); rerr != nil {
+	if _, rerr := f.ghRun(ctx, "", "", "issue", "edit", num, "--repo", r.Name, "--remove-label", labelInProgress); rerr != nil {
 		return "", fmt.Errorf("thread start failed (%v) and removing %s also failed (%v): remove the label by hand", err, labelInProgress, rerr)
 	}
 	return "", fmt.Errorf("thread start failed, claim released: %w", err)
@@ -411,9 +554,21 @@ var promptTmpl = template.Must(template.New("prompt").Parse(promptText))
 
 // WorkerPrompt renders the instructions given to a worker thread.
 func WorkerPrompt(r Repo, is Issue, branch string) (string, error) {
+	return workerPrompt(r, is, branch, "")
+}
+
+func (f *Factory) workerPrompt(r Repo, is Issue, branch string) (string, error) {
+	ghUser := ""
+	if f.Config != nil {
+		ghUser = f.Config.GHUser
+	}
+	return workerPrompt(r, is, branch, ghUser)
+}
+
+func workerPrompt(r Repo, is Issue, branch, ghUser string) (string, error) {
 	var b strings.Builder
 	err := promptTmpl.Execute(&b, map[string]any{
-		"Repo": r.Name, "Number": is.Number, "Title": is.Title, "Branch": branch, "Base": r.DefaultBranch,
+		"Repo": r.Name, "Number": is.Number, "Title": is.Title, "Branch": branch, "Base": r.DefaultBranch, "GHUser": ghUser,
 	})
 	return b.String(), err
 }

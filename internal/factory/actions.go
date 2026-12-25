@@ -44,10 +44,10 @@ func (f *Factory) openIssues(ctx context.Context, r Repo) ([]Issue, error) {
 	return is, nil
 }
 
-// InvalidateIssues drops cached issue lists and dependency lookups (after a tick or an action changed labels).
+// InvalidateIssues drops cached issue lists, permission lookups, and dependency lookups (after a tick or an action changed labels).
 func (f *Factory) InvalidateIssues() {
 	f.imu.Lock()
-	f.icache, f.dcache = nil, nil
+	f.icache, f.dcache, f.pcache = nil, nil, nil
 	f.imu.Unlock()
 }
 
@@ -109,7 +109,7 @@ func (f *Factory) MarkReady(ctx context.Context, repo string, number int) error 
 	if err != nil {
 		return err
 	}
-	if _, err := f.Run(ctx, "", "", f.GH, "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", r.Label); err != nil {
+	if _, err := f.ghRun(ctx, "", "", "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", r.Label); err != nil {
 		return fmt.Errorf("could not add %s (%v): check `gh auth status` and retry", r.Label, err)
 	}
 	return nil
@@ -129,7 +129,7 @@ func (f *Factory) Answer(ctx context.Context, repo string, number int, text stri
 	num := strconv.Itoa(number)
 	if text != "" {
 		// The body goes on stdin so nothing the user typed ever becomes an argument.
-		if _, err := f.Run(ctx, "", text, f.GH, "issue", "comment", num, "-R", r.Name, "--body-file", "-"); err != nil {
+		if _, err := f.ghRun(ctx, "", text, "issue", "comment", num, "-R", r.Name, "--body-file", "-"); err != nil {
 			return Started{}, fmt.Errorf("could not post the answer (%v): nothing was changed; retry", err)
 		}
 	}
@@ -173,7 +173,7 @@ func (f *Factory) CreateIssue(ctx context.Context, repo, title, body string, rea
 	if ready {
 		args = append(args, "--label", r.Label)
 	}
-	out, err := f.Run(ctx, "", body, f.GH, args...)
+	out, err := f.ghRun(ctx, "", body, args...)
 	if err != nil {
 		return Created{}, fmt.Errorf("could not create the issue (%v): nothing was created; check `gh auth status` and that the %s label exists, then retry", err, r.Label)
 	}
@@ -194,8 +194,12 @@ type Started struct {
 }
 
 func (f *Factory) startAssess(ctx context.Context, r Repo, is Issue) (Started, error) {
+	ghUser := ""
+	if f.Config != nil {
+		ghUser = f.Config.GHUser
+	}
 	var b strings.Builder
-	if err := assessTmpl.Execute(&b, map[string]any{"Repo": r.Name, "Number": is.Number, "Label": r.Label}); err != nil {
+	if err := assessTmpl.Execute(&b, map[string]any{"Repo": r.Name, "Number": is.Number, "Label": r.Label, "GHUser": ghUser}); err != nil {
 		return Started{}, err
 	}
 	// No --worktree: the assessor writes no code.

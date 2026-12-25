@@ -28,6 +28,7 @@ type Config struct {
 	UsageCeilingPercent float64 `json:"usageCeilingPercent"`
 	TickInterval        string  `json:"tickInterval"`
 	Addr                string  `json:"addr"`
+	GHUser              string  `json:"ghUser,omitempty"`
 }
 
 // Capacity is the two-limit dispatch decision. Working threads (preparing, queued, starting,

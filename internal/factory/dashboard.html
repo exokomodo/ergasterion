@@ -158,6 +158,7 @@ function attention(st, now) {
   const items = [];
   for (const r of st.repos || []) {
     if (r.error) items.push([el("span", { class: "st st-bad" }, "✕ error"), ` ${r.name}: ${r.error}`]);
+    if (r.warning) items.push([el("span", { class: "st st-wait" }, "◆ warning"), ` ${r.name}: ${r.warning}`]);
     for (const i of r.blocked || []) items.push([el("span", { class: "st st-bad" }, "✕ blocked"), " ", link(i.url, `${r.name}#${i.number}`), ` ${i.title}`]);
     // An open blocker is normal waiting; only a failed check or a blocker closed without being done needs the owner.
     for (const i of r.held || []) for (const b of i.blockers) if (b.reason)
@@ -514,12 +515,13 @@ function reposTab(st, now) {
     (st.repos || []).length && !actions ? el("p", { class: "muted small" }, "Actions are available in the live dashboard.") : null,
     (st.repos || []).length ? el("div", { class: "scroll" }, el("table", {},
       el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "Held", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
-      el("tbody", {}, st.repos.flatMap(r => [el("tr", {}, el("td", {}, r.name, actions ? el("div", { class: "acts" }, toggle(r)) : null),
+      el("tbody", {}, st.repos.flatMap(r => [el("tr", {}, el("td", {}, r.name, r.warning ? el("div", { class: "small st st-wait" }, "◆ " + r.warning) : null, actions ? el("div", { class: "acts" }, toggle(r)) : null),
         el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
         el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
         [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))), actions ? newIssueRow(r) : null])))) : el("p", { class: "muted" }, "No active repos."),
     el("h2", {}, "Limits"),
     el("p", {}, `At most ${L.maxConcurrent} working factory threads, and ${L.maxActive} in total counting those waiting on CI or input. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
+    st.ghUser ? el("p", { class: "muted small" }, `GitHub account: ${st.ghUser} (pinned).`) : null,
     el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
     t ? el("details", { "data-key": "tick" }, el("summary", {}, `Last tick ${ago(t.at, now)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched`),
       el("pre", {}, (t.lines || []).join("\n") || "No output.")) : el("p", { class: "muted" }, "No tick recorded yet."),

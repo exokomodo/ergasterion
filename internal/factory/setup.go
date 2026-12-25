@@ -6,7 +6,58 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
+
+type permEntry struct {
+	at   time.Time
+	perm string
+}
+
+func canLabelPermission(perm string) bool {
+	switch strings.ToUpper(strings.TrimSpace(perm)) {
+	case "ADMIN", "MAINTAIN", "WRITE", "TRIAGE":
+		return true
+	default:
+		return false
+	}
+}
+
+// RepoPermission returns the GitHub viewerPermission for r using the configured gh account.
+func (f *Factory) RepoPermission(ctx context.Context, r Repo) (string, error) {
+	out, err := f.ghRun(ctx, "", "", "repo", "view", r.Name, "--json", "viewerPermission")
+	if err != nil {
+		return "", err
+	}
+	var v struct {
+		ViewerPermission string `json:"viewerPermission"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return "", fmt.Errorf("gh repo view returned unexpected output (%v): check `gh repo view %s --json viewerPermission`", err, r.Name)
+	}
+	return v.ViewerPermission, nil
+}
+
+func (f *Factory) repoPermissionCached(ctx context.Context, r Repo) (string, error) {
+	f.imu.Lock()
+	e, ok := f.pcache[r.Name]
+	f.imu.Unlock()
+	if ok && time.Since(e.at) < issueTTL {
+		return e.perm, nil
+	}
+	perm, err := f.RepoPermission(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	f.imu.Lock()
+	if f.pcache == nil {
+		f.pcache = map[string]permEntry{}
+	}
+	f.pcache[r.Name] = permEntry{at: time.Now(), perm: perm}
+	f.imu.Unlock()
+	return perm, nil
+}
 
 var factoryLabels = []struct{ name, color, desc string }{
 	{labelInProgress, "fbca04", "An ergasterion agent is working on this"},
@@ -51,7 +102,7 @@ func (f *Factory) AddRepo(ctx context.Context, path, label, provider, model stri
 			Name string `json:"name"`
 		} `json:"defaultBranchRef"`
 	}
-	out, err := f.Run(ctx, abs, "", f.GH, "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+	out, err := f.ghRun(ctx, abs, "", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
 	if err == nil {
 		err = json.Unmarshal(out, &view)
 	}
@@ -73,7 +124,7 @@ func (f *Factory) AddRepo(ctx context.Context, path, label, provider, model stri
 				color, desc = l.color, l.desc
 			}
 		}
-		if _, err := f.Run(ctx, "", "", f.GH, "label", "create", n, "--repo", r.Name, "--color", color, "--description", desc, "--force"); err != nil {
+		if _, err := f.ghRun(ctx, "", "", "label", "create", n, "--repo", r.Name, "--color", color, "--description", desc, "--force"); err != nil {
 			return Repo{}, fmt.Errorf("cannot create label %q on %s (%v): you need write access to the repo", n, r.Name, err)
 		}
 		fmt.Fprintf(f.Out, "created label %s on %s\n", n, r.Name)
@@ -120,8 +171,12 @@ func (f *Factory) Doctor(ctx context.Context, t3Err, ghErr error) []Check {
 	}
 	add("gh binary", ghErr, "install the GitHub CLI from https://cli.github.com")
 	if ghErr == nil {
-		_, err := f.Run(ctx, "", "", f.GH, "auth", "status")
-		add("gh authenticated", err, "run `gh auth login`")
+		_, err := f.ghRun(ctx, "", "", "auth", "status")
+		fix := "run `gh auth login`"
+		if f.Config != nil && f.Config.GHUser != "" {
+			fix = fmt.Sprintf("run `gh auth login` for %s or update `ghUser` in the config", f.Config.GHUser)
+		}
+		add("gh authenticated", err, fix)
 	}
 	if c := f.Config; c.MaxActive > 0 && c.MaxActive < c.MaxConcurrent {
 		cs = append(cs, Check{Name: "limits", Warn: true,
@@ -144,6 +199,28 @@ func (f *Factory) Doctor(ctx context.Context, t3Err, ghErr error) []Check {
 			add(r.Name+": T3 project", err, "run `t3 project add "+r.Path+"` or rerun `ergasterion repo add "+r.Path+"`")
 		}
 		if ghErr == nil {
+			acct := "active gh account"
+			if f.Config != nil && f.Config.GHUser != "" {
+				acct = "gh account " + f.Config.GHUser
+			}
+			perm, perr := f.RepoPermission(ctx, r)
+			switch {
+			case perr != nil:
+				cs = append(cs, Check{Name: r.Name + ": label access", Err: perr, Fix: "check `gh auth status` and repository permissions", Warn: true})
+			case !canLabelPermission(perm):
+				level := strings.ToLower(strings.TrimSpace(perm))
+				if level == "" {
+					level = "no"
+				}
+				cs = append(cs, Check{
+					Name: r.Name + ": label access",
+					Err:  fmt.Errorf("%s has %s access and cannot label issues", acct, level),
+					Fix:  `set "ghUser" in config.json to an account with write or triage access, or run ` + "`gh auth switch`",
+					Warn: true,
+				})
+			default:
+				cs = append(cs, Check{Name: r.Name + ": label access"})
+			}
 			missing, err := f.MissingLabels(ctx, r)
 			if err == nil && len(missing) > 0 {
 				err = fmt.Errorf("missing labels %v", missing)

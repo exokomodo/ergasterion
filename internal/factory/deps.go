@@ -123,7 +123,7 @@ func (f *Factory) ghCached(ctx context.Context, path string, v any) error {
 	if ok && time.Since(e.at) < issueTTL {
 		return json.Unmarshal(e.b, v)
 	}
-	out, err := f.Run(ctx, "", "", f.GH, "api", path)
+	out, err := f.ghRun(ctx, "", "", "api", path)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func (f *Factory) DepsOK(ctx context.Context, repo string, number int) error {
 	if SkipReason(is, r.Label) != "" || len(f.blockers(ctx, r, is)) == 0 {
 		return InputError(fmt.Sprintf("%s#%d is not a held ready issue: reload the dashboard", repo, number))
 	}
-	if _, err := f.Run(ctx, "", "", f.GH, "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", labelDepsOK); err != nil {
+	if _, err := f.ghRun(ctx, "", "", "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", labelDepsOK); err != nil {
 		return fmt.Errorf("could not add %s (%v): check `gh auth status` and retry", labelDepsOK, err)
 	}
 	return nil

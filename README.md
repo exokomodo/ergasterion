@@ -104,6 +104,7 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 | `usageCeilingPercent` | `90` | Stop dispatching when a usage window reaches this percent |
 | `tickInterval` | `"5m"` | How often `ergasterion run` dispatches (a Go duration) |
 | `addr` | `"127.0.0.1:7373"` | Dashboard listen address |
+| `ghUser` | `""` | Pin `gh` calls and worker/assessment prompts to this logged-in GitHub account instead of whichever account is active in `gh auth switch` |
 
 ## Dashboard
 

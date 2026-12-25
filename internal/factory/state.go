@@ -146,6 +146,7 @@ type RepoQueue struct {
 	Held       []HeldIssue    `json:"held"` // ready, but waiting on unresolved dependencies
 	Backlog    []BacklogIssue `json:"backlog"`
 	Error      string         `json:"error,omitempty"`
+	Warning    string         `json:"warning,omitempty"`
 }
 
 // Limits are the configured dispatch limits plus current usage of them.
@@ -204,6 +205,7 @@ type State struct {
 	Errors      []string     `json:"errors"`
 	Queue       []QueueEntry `json:"queue"`   // dispatchable ready issues across repos, in dispatch order
 	Actions     bool         `json:"actions"` // the live server accepts mark-ready and answer requests
+	GHUser      string       `json:"ghUser,omitempty"`
 }
 
 const maxThreads = 50
@@ -221,6 +223,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		Errors:      []string{},
 		Queue:       []QueueEntry{},
 		Stats:       Stats{ByStatus: map[string]int{}, ByRepo: map[string]int{}},
+		GHUser:      f.Config.GHUser,
 	}
 	var err error
 	if st.Providers, err = LoadProviders(f.T3Home); err != nil {
@@ -233,6 +236,8 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		terr    error
 		issues  []Issue
 		ierr    error
+		perm    string
+		perr    error
 		held    map[int][]Blocker
 	}
 	res := make([]fetched, len(repos))
@@ -243,6 +248,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			defer wg.Done()
 			res[i].threads, res[i].terr = f.Threads(ctx, r.Path)
 			res[i].issues, res[i].ierr = f.openIssues(ctx, r)
+			res[i].perm, res[i].perr = f.repoPermissionCached(ctx, r)
 			res[i].held = map[int][]Blocker{}
 			for _, is := range res[i].issues {
 				if SkipReason(is, r.Label) == "" {
@@ -281,6 +287,16 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Held: []HeldIssue{}, Backlog: []BacklogIssue{}}
 		if res[i].ierr != nil {
 			q.Error = res[i].ierr.Error()
+		} else if res[i].perr == nil && !canLabelPermission(res[i].perm) {
+			acct := "active gh account"
+			if f.Config.GHUser != "" {
+				acct = "gh account " + f.Config.GHUser
+			}
+			level := strings.ToLower(strings.TrimSpace(res[i].perm))
+			if level == "" {
+				level = "no"
+			}
+			q.Warning = fmt.Sprintf("%s has %s access and cannot label issues; dispatch cannot claim work (set ghUser in config or run `gh auth switch`)", acct, level)
 		}
 		for _, is := range res[i].issues {
 			if is.PullRequest != nil {

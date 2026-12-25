@@ -149,6 +149,8 @@ func harness(t *testing.T, issues []Issue, threads []Thread, startErr error) (*F
 		switch {
 		case strings.HasPrefix(cmd, "gh api repos/o/r/issues?"):
 			return string(issuesJSON), nil
+		case strings.HasPrefix(cmd, "gh repo view"):
+			return `{"viewerPermission":"ADMIN"}`, nil
 		case strings.Contains(cmd, "/dependencies/blocked_by"):
 			return "[]", nil
 		case strings.HasPrefix(cmd, "t3 thread list"):
@@ -522,5 +524,210 @@ func TestStateSurvivesCanceledRequest(t *testing.T) {
 	st := NewServer(f).State(ctx)
 	if len(st.Errors) != 0 || st.Repos[0].Error != "" {
 		t.Fatalf("canceled request leaked into state: %v / %q", st.Errors, st.Repos[0].Error)
+	}
+}
+
+func TestTickPicksUnusedBranchFromLocalAndRemoteRefs(t *testing.T) {
+	f, fr, out := harness(t, []Issue{issue(1)}, nil, nil)
+	prev := fr.respond
+	fr.respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "git for-each-ref") {
+			return "refs/heads/1_fix-the-thing\nrefs/remotes/origin/1_fix-the-thing-2\nrefs/remotes/origin/HEAD\n", nil
+		}
+		return prev(cmd)
+	}
+	res, err := f.Tick(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Dispatched != 1 {
+		t.Fatalf("dispatched %d, want 1\n%s", res.Dispatched, out)
+	}
+	si := indexOf(fr.calls, "t3 thread start")
+	if si < 0 || !strings.Contains(fr.calls[si], "--branch 1_fix-the-thing-3") {
+		t.Fatalf("expected unused branch 1_fix-the-thing-3, got: %v", fr.calls)
+	}
+	if !strings.Contains(fr.stdin[si], "1_fix-the-thing-3") {
+		t.Fatalf("prompt missing chosen branch:\n%s", fr.stdin[si])
+	}
+}
+
+func TestTickRetriesOnBranchExistsError(t *testing.T) {
+	f, fr, out := harness(t, []Issue{issue(1)}, nil, nil)
+	attempts := 0
+	prev := fr.respond
+	fr.respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "t3 thread start") {
+			attempts++
+			if attempts == 1 {
+				return "", errors.New(`Branch "1_fix-the-thing" already exists in project "r". No thread was created.`)
+			}
+			return `{"threadId":"t-retry"}`, nil
+		}
+		return prev(cmd)
+	}
+	res, err := f.Tick(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Dispatched != 1 || attempts != 2 {
+		t.Fatalf("dispatched=%d attempts=%d, want 1/2\n%s", res.Dispatched, attempts, out)
+	}
+	edits := fr.called("gh issue edit 1")
+	if len(edits) != 1 || !strings.Contains(edits[0], "--add-label in-progress") {
+		t.Fatalf("claim should not be rolled back after retry succeeds: %v", edits)
+	}
+	starts := fr.called("t3 thread start")
+	if len(starts) != 2 || !strings.Contains(starts[0], "--branch 1_fix-the-thing") || !strings.Contains(starts[1], "--branch 1_fix-the-thing-2") {
+		t.Fatalf("unexpected start calls: %v", starts)
+	}
+	lastStart := -1
+	for i, c := range fr.calls {
+		if strings.HasPrefix(c, "t3 thread start") {
+			lastStart = i
+		}
+	}
+	if !strings.Contains(fr.stdin[lastStart], "1_fix-the-thing-2") {
+		t.Fatalf("second prompt missing retry branch:\n%s", fr.stdin[lastStart])
+	}
+}
+
+func TestTickRollsBackAfterMaxBranchRetries(t *testing.T) {
+	f, fr, out := harness(t, []Issue{issue(1)}, nil, errors.New(`Branch "x" already exists in project "r"`))
+	res, err := f.Tick(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Dispatched != 0 {
+		t.Fatalf("dispatched %d, want 0\n%s", res.Dispatched, out)
+	}
+	if got := len(fr.called("t3 thread start")); got != maxBranchAttempts {
+		t.Fatalf("got %d attempts, want %d", got, maxBranchAttempts)
+	}
+	edits := fr.called("gh issue edit 1")
+	if len(edits) != 2 || !strings.Contains(edits[1], "--remove-label in-progress") {
+		t.Fatalf("claim not rolled back after max retries: %v", edits)
+	}
+}
+
+func TestGHUserPinningAndTokenCache(t *testing.T) {
+	f, fr, _ := harness(t, []Issue{issue(1), issue(2, labels())}, nil, nil)
+	f.Config.GHUser = "jamesaorson"
+	var envs []struct {
+		cmd string
+		env []string
+	}
+	var tokenCalls int
+	f.Run = func(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+		cmd := filepath.Base(name) + " " + strings.Join(args, " ")
+		envs = append(envs, struct {
+			cmd string
+			env []string
+		}{cmd: cmd, env: envFrom(ctx)})
+		if cmd == "gh auth token --user jamesaorson" {
+			tokenCalls++
+			return []byte("tok-secret-123\n"), nil
+		}
+		return fr.run(ctx, dir, stdin, name, args...)
+	}
+	if _, err := f.Tick(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Answer(context.Background(), "o/r", 2, "yes"); err != nil {
+		t.Fatal(err)
+	}
+	if tokenCalls != 1 {
+		t.Fatalf("gh auth token called %d times, want 1 (cached)", tokenCalls)
+	}
+	for _, e := range envs {
+		hasTok := false
+		for _, kv := range e.env {
+			if kv == "GH_TOKEN=tok-secret-123" {
+				hasTok = true
+			}
+		}
+		if e.cmd == "gh auth token --user jamesaorson" || strings.HasPrefix(e.cmd, "t3 ") || strings.HasPrefix(e.cmd, "git ") {
+			if hasTok {
+				t.Errorf("%s should not receive GH_TOKEN", e.cmd)
+			}
+		} else if strings.HasPrefix(e.cmd, "gh ") && !hasTok {
+			t.Errorf("%s missing pinned GH_TOKEN", e.cmd)
+		}
+	}
+	starts := fr.called("t3 thread start")
+	if len(starts) != 2 {
+		t.Fatalf("expected worker and assess starts, got %v", starts)
+	}
+	for i, c := range fr.calls {
+		if strings.HasPrefix(c, "t3 thread start") {
+			if !strings.Contains(fr.stdin[i], `GH_TOKEN="$(gh auth token --user jamesaorson)"`) {
+				t.Errorf("prompt for %s missing gh account instruction:\n%s", c, fr.stdin[i])
+			}
+		}
+	}
+}
+
+func TestDoctorAndStateWarnOnReadOnlyPermission(t *testing.T) {
+	f, fr, _ := harness(t, nil, nil, nil)
+	f.Config.Repos[0].Path = t.TempDir()
+	f.Config.GHUser = "jamz-rws"
+	perm := "READ"
+	prev := fr.respond
+	fr.respond = func(cmd string) (string, error) {
+		if cmd == "gh auth token --user jamz-rws" {
+			return "tok-ro\n", nil
+		}
+		if strings.HasPrefix(cmd, "gh repo view") {
+			return fmt.Sprintf(`{"viewerPermission":%q}`, perm), nil
+		}
+		return prev(cmd)
+	}
+	findLabelAccess := func() *Check {
+		for _, c := range f.Doctor(context.Background(), nil, nil) {
+			if c.Name == "o/r: label access" {
+				return &c
+			}
+		}
+		return nil
+	}
+	c := findLabelAccess()
+	if c == nil || !c.Warn || c.Err == nil || !strings.Contains(c.Err.Error(), "jamz-rws has read access and cannot label issues") {
+		t.Fatalf("expected read-only warning from doctor, got %+v", c)
+	}
+	st := f.BuildState(context.Background())
+	if st.GHUser != "jamz-rws" || !strings.Contains(st.Repos[0].Warning, "jamz-rws has read access and cannot label issues") {
+		t.Fatalf("expected state warning and ghUser, got ghUser=%q warning=%q", st.GHUser, st.Repos[0].Warning)
+	}
+	for _, okPerm := range []string{"WRITE", "TRIAGE", "MAINTAIN", "ADMIN"} {
+		perm = okPerm
+		f.InvalidateIssues()
+		if c := findLabelAccess(); c == nil || c.Err != nil || c.Warn {
+			t.Errorf("permission %s should pass without warning, got %+v", okPerm, c)
+		}
+		if w := f.BuildState(context.Background()).Repos[0].Warning; w != "" {
+			t.Errorf("permission %s should not warn in state, got %q", okPerm, w)
+		}
+	}
+}
+
+func TestConfigGHUserRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "ghUser") {
+		t.Fatalf("absent ghUser must stay omitted:\n%s", b)
+	}
+	c.GHUser = "jamesaorson"
+	if err := c.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := LoadConfig(path)
+	if err != nil || c2.GHUser != "jamesaorson" {
+		t.Fatalf("ghUser round trip failed: %v %+v", err, c2)
 	}
 }

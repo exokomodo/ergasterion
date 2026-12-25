@@ -174,6 +174,8 @@ func (s *Server) SetConfig(c *Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.f.Config, s.at = c, time.Time{}
+	s.f.InvalidateToken()
+	s.f.InvalidateIssues()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
