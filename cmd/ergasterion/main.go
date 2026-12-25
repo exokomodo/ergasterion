@@ -215,8 +215,8 @@ func repoCmd(ctx context.Context, f *factory.Factory, cfgPath string, args []str
 		}
 		for _, r := range f.Config.Repos {
 			pin := ""
-			if r.Provider != "" {
-				pin = fmt.Sprintf("  provider %s/%s", r.Provider, r.Model)
+			if provider, model := f.Config.RepoModel(r); provider != "" {
+				pin = fmt.Sprintf("  provider %s/%s", provider, model)
 			}
 			fmt.Printf("%s  %s  branch %s  label %q%s\n", r.Name, r.Path, r.DefaultBranch, r.Label, pin)
 		}

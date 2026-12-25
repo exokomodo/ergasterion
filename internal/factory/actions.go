@@ -204,8 +204,8 @@ func (f *Factory) startAssess(ctx context.Context, r Repo, is Issue) (Started, e
 	}
 	// No --worktree: the assessor writes no code.
 	args := []string{"thread", "start", r.Path, "-", "--title", fmt.Sprintf("%s %s#%d: %s", AssessPrefix, r.Name, is.Number, is.Title), "--json"}
-	if r.Provider != "" {
-		args = append(args, "--provider", r.Provider, "--model", r.Model)
+	if provider, model := f.Config.RepoModel(r); provider != "" {
+		args = append(args, "--provider", provider, "--model", model)
 	}
 	out, err := f.Run(ctx, r.Path, b.String(), f.T3, args...)
 	if err != nil {

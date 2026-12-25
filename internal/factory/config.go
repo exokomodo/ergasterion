@@ -29,6 +29,19 @@ type Config struct {
 	TickInterval        string  `json:"tickInterval"`
 	Addr                string  `json:"addr"`
 	GHUser              string  `json:"ghUser,omitempty"`
+	DefaultProvider     string  `json:"defaultProvider,omitempty"`
+	DefaultModel        string  `json:"defaultModel,omitempty"`
+}
+
+// RepoModel returns the provider and model for r, falling back to the factory defaults.
+func (c *Config) RepoModel(r Repo) (provider, model string) {
+	if r.Provider != "" {
+		return r.Provider, r.Model
+	}
+	if c == nil {
+		return "", ""
+	}
+	return c.DefaultProvider, c.DefaultModel
 }
 
 // Capacity is the two-limit dispatch decision. Working threads (preparing, queued, starting,

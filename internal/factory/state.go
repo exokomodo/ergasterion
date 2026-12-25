@@ -283,7 +283,8 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			st.Stats.add(tv, st.GeneratedAt)
 			st.Threads = append(st.Threads, tv)
 		}
-		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: r.Provider, Model: r.Model,
+		provider, model := f.Config.RepoModel(r)
+		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: provider, Model: model,
 			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Held: []HeldIssue{}, Backlog: []BacklogIssue{}}
 		if res[i].ierr != nil {
 			q.Error = res[i].ierr.Error()

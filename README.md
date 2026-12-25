@@ -105,6 +105,8 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 | `tickInterval` | `"5m"` | How often `ergasterion run` dispatches (a Go duration) |
 | `addr` | `"127.0.0.1:7373"` | Dashboard listen address |
 | `ghUser` | `""` | Pin `gh` calls and worker/assessment prompts to this logged-in GitHub account instead of whichever account is active in `gh auth switch` |
+| `defaultProvider` | `""` | Default T3 provider instance ID for repos without a per-repo `provider` |
+| `defaultModel` | `""` | Default model slug for repos without a per-repo `provider` |
 
 ## Dashboard
 

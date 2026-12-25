@@ -396,7 +396,8 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 				}
 			}
 		}
-		if why := overCeiling(providers, r.Provider, f.Config.UsageCeilingPercent); why != "" {
+		provider, _ := f.Config.RepoModel(r)
+		if why := overCeiling(providers, provider, f.Config.UsageCeilingPercent); why != "" {
 			say("%s: usage ceiling reached (%s), dispatching nothing for this repo", r.Name, why)
 			continue
 		}
@@ -519,8 +520,8 @@ func (f *Factory) dispatch(ctx context.Context, r Repo, is Issue) (string, error
 		args := []string{"thread", "start", r.Path, "-",
 			"--title", fmt.Sprintf("%s %s#%d: %s", TitlePrefix, r.Name, is.Number, is.Title),
 			"--worktree", r.DefaultBranch, "--branch", branch, "--json"}
-		if r.Provider != "" {
-			args = append(args, "--provider", r.Provider, "--model", r.Model)
+		if provider, model := f.Config.RepoModel(r); provider != "" {
+			args = append(args, "--provider", provider, "--model", model)
 		}
 		var out []byte
 		if out, err = f.Run(ctx, r.Path, prompt, f.T3, args...); err == nil {

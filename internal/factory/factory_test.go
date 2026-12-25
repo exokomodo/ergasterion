@@ -389,6 +389,41 @@ func TestTickUsageCeiling(t *testing.T) {
 	}
 }
 
+func TestDefaultProviderAndModel(t *testing.T) {
+	f, fr, out := harness(t, []Issue{issue(1)}, nil, nil)
+	f.Config.DefaultProvider = "claudeAgent"
+	f.Config.DefaultModel = "claude-opus-5-6"
+	writeProvider(t, f, "claudeAgent", 10)
+	writeProvider(t, f, "cursor", 95)
+
+	// Repo without per-repo override inherits factory defaults (and ignores unrelated provider at ceiling).
+	if p, m := f.Config.RepoModel(f.Config.Repos[0]); p != "claudeAgent" || m != "claude-opus-5-6" {
+		t.Fatalf("expected default provider/model, got %q/%q", p, m)
+	}
+	st := f.State(context.Background())
+	if len(st.Repos) != 1 || st.Repos[0].Provider != "claudeAgent" || st.Repos[0].Model != "claude-opus-5-6" {
+		t.Fatalf("state repo did not inherit default provider/model: %+v", st.Repos)
+	}
+	if res, _ := f.Tick(context.Background(), false); res.Dispatched != 1 {
+		t.Fatalf("expected dispatch with default provider under ceiling\n%s", out)
+	}
+	if s := fr.called("t3 thread start"); len(s) != 1 || !strings.Contains(s[0], "--provider claudeAgent --model claude-opus-5-6") {
+		t.Fatalf("default provider/model flags missing: %v", s)
+	}
+	if _, err := f.startAssess(context.Background(), f.Config.Repos[0], issue(2)); err != nil {
+		t.Fatal(err)
+	}
+	if s := fr.called("t3 thread start"); len(s) != 2 || !strings.Contains(s[1], "--provider claudeAgent --model claude-opus-5-6") {
+		t.Fatalf("assess did not use default provider/model flags: %v", s)
+	}
+
+	// Per-repo override takes precedence over factory default.
+	f.Config.Repos[0].Provider, f.Config.Repos[0].Model = "cursor", "auto"
+	if p, m := f.Config.RepoModel(f.Config.Repos[0]); p != "cursor" || m != "auto" {
+		t.Fatalf("expected repo override, got %q/%q", p, m)
+	}
+}
+
 func TestTickRollsBackClaimWhenStartFails(t *testing.T) {
 	f, fr, out := harness(t, []Issue{issue(1)}, nil, errors.New("boom"))
 	res, _ := f.Tick(context.Background(), false)
