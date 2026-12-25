@@ -400,7 +400,7 @@ func TestDefaultProviderAndModel(t *testing.T) {
 	if p, m := f.Config.RepoModel(f.Config.Repos[0]); p != "claudeAgent" || m != "claude-opus-5-6" {
 		t.Fatalf("expected default provider/model, got %q/%q", p, m)
 	}
-	st := f.State(context.Background())
+	st := f.BuildState(context.Background())
 	if len(st.Repos) != 1 || st.Repos[0].Provider != "claudeAgent" || st.Repos[0].Model != "claude-opus-5-6" {
 		t.Fatalf("state repo did not inherit default provider/model: %+v", st.Repos)
 	}
