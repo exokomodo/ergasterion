@@ -276,7 +276,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 				}
 			}
 			if tv.Assess && tv.Active {
-				if n, ok := assessNumber(t.Title, r.Name); ok {
+				if n, ok := titleNumber(t.Title, AssessPrefix, r.Name); ok {
 					assessing[n] = t.Link
 				}
 			}

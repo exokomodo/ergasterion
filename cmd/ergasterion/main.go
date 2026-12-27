@@ -41,6 +41,10 @@ the merge queue, or input. maxActive defaults to twice maxConcurrent. Waiting
 agents resume when checks fail, so working agents can briefly exceed
 maxConcurrent, up to maxActive; lower maxActive if memory runs short.
 
+Cleanup: each tick also removes the worktree and local branch of an issue it
+dispatched once the issue is closed, its thread is idle, and the work is merged.
+Set keepWorktrees to true in the config to turn that off.
+
 Config: $ERGASTERION_CONFIG or <user config dir>/ergasterion/config.json
 Start with: ergasterion doctor, then ergasterion repo add <path>, then ergasterion tick --dry-run
 `
@@ -83,7 +87,7 @@ func run(args []string) error {
 		return repoCmd(ctx, f, cfgPath, rest, needTools)
 	case "tick":
 		fs := newFlags("tick", "[--dry-run]")
-		dry := fs.Bool("dry-run", false, "report what would be dispatched without changing anything")
+		dry := fs.Bool("dry-run", false, "report what would be dispatched and removed without changing anything")
 		if err := parse(fs, rest); err != nil {
 			return err
 		}

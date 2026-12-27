@@ -32,7 +32,7 @@ Other commands:
 | --- | --- |
 | `ergasterion repo list` | List active repos |
 | `ergasterion repo remove <path or owner/name>` | Deactivate a repo |
-| `ergasterion tick [--dry-run]` | Run one dispatch pass and print each decision |
+| `ergasterion tick [--dry-run]` | Run one dispatch and cleanup pass and print each decision |
 | `ergasterion serve` | Serve the dashboard without dispatching |
 | `ergasterion dashboard [-o FILE]` | Write a self-contained HTML snapshot to stdout or a file |
 
@@ -92,6 +92,25 @@ The labels on GitHub are the only record of what has been claimed. There is no l
 3. The agent implements the issue with tests, opens a pull request containing `Closes #N`, waits for checks, and squash-merges when they are green. It then removes `in-progress`, and the merge closes the issue.
 4. If the agent cannot finish or checks stay red, it comments on the issue with what blocked it and replaces `in-progress` with `blocked`. Remove `blocked` once you have addressed it and the issue becomes eligible again.
 
+## Worktree cleanup
+
+After dispatching, each tick looks at the worktrees of the active repos that ergasterion's own threads were started in, and removes the finished ones with `git worktree remove` and `git worktree prune`. The local branch checked out in the worktree is deleted with it. A worktree is finished when all of these hold:
+
+- its issue is closed and is not labeled `blocked`
+- no thread that uses it is working or waiting
+- its HEAD is the head commit of a merged pull request, which covers squash merges, or is already in the default branch, which covers issues that needed no pull request
+- it has no uncommitted or untracked files, is not locked, and has no other worktree inside it
+
+Files that git ignores, such as `node_modules` and build output, do not keep a worktree and are deleted with it.
+
+Submodule checkouts inside the worktree are checked too. T3 creates some of them as worktrees of the submodule's repository, and these can show up as untracked. When such a checkout is clean and its HEAD is on a remote branch, it is removed first, with its branch. A submodule with changes or unpushed commits keeps the whole worktree.
+
+The tick prints `removed worktree owner/name#N (<path>)` for each removal, and `keep worktree owner/name#N (<path>): <reason>` for each one that stays. A removal that fails is printed and does not stop the tick. `ergasterion tick --dry-run` prints `would remove worktree ...` and changes nothing.
+
+A worktree counts as ergasterion's only when T3 records it as the worktree of a thread titled `[ergasterion] owner/name#N: ...`. Your own threads and worktrees you made by hand are never listed or removed. If you rename or delete an ergasterion thread, its worktree is left for you to remove.
+
+Set `keepWorktrees` to `true` in the config to turn the cleanup off.
+
 ## Configuration
 
 The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/Library/Application Support/ergasterion/config.json`). Set `ERGASTERION_CONFIG` to use another file. The result of the last tick is stored next to it in `last-tick.json` so the dashboard can show it, and the saved dispatch order in `queue-order.json`.
@@ -107,6 +126,7 @@ The config is JSON at `<user config dir>/ergasterion/config.json` (on macOS, `~/
 | `ghUser` | `""` | Pin `gh` calls and worker/assessment prompts to this logged-in GitHub account instead of whichever account is active in `gh auth switch` |
 | `defaultProvider` | `""` | Default T3 provider instance ID for repos without a per-repo `provider` |
 | `defaultModel` | `""` | Default model slug for repos without a per-repo `provider` |
+| `keepWorktrees` | `false` | Set to `true` to keep finished worktrees and their branches instead of removing them ([Worktree cleanup](#worktree-cleanup)) |
 
 ## Dashboard
 

@@ -31,6 +31,7 @@ type Config struct {
 	GHUser              string  `json:"ghUser,omitempty"`
 	DefaultProvider     string  `json:"defaultProvider,omitempty"`
 	DefaultModel        string  `json:"defaultModel,omitempty"`
+	KeepWorktrees       bool    `json:"keepWorktrees,omitempty"` // turns off removing finished worktrees
 }
 
 // RepoModel returns the provider and model for r, falling back to the factory defaults.
