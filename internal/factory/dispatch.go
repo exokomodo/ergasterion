@@ -379,6 +379,18 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 		say("warning: cannot read provider usage (%v); usage ceiling not enforced", perr)
 	}
 
+	// Cleanup runs last so that it never delays or stops dispatching.
+	threadsOf := map[string][]Thread{}
+	if !f.Config.KeepWorktrees {
+		defer func() {
+			for _, r := range f.Config.Repos {
+				if threads, ok := threadsOf[r.Path]; ok {
+					f.cleanWorktrees(ctx, r, threads, dryRun, say)
+				}
+			}
+		}()
+	}
+
 	working, waiting := 0, 0
 	var cands []candidate
 	for _, r := range f.Config.Repos {
@@ -387,6 +399,7 @@ func (f *Factory) Tick(ctx context.Context, dryRun bool) (*TickResult, error) {
 			say("%s: cannot list threads, skipping repo (%v); run `ergasterion doctor`", r.Name, err)
 			continue
 		}
+		threadsOf[r.Path] = threads
 		for _, t := range threads {
 			if t.IsFactory() && t.IsActive() {
 				if t.IsWaiting() {

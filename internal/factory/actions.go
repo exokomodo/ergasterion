@@ -51,9 +51,9 @@ func (f *Factory) InvalidateIssues() {
 	f.imu.Unlock()
 }
 
-// assessNumber extracts N from "[ergasterion:assess] owner/name#N: title" for the given repo.
-func assessNumber(title, repo string) (int, bool) {
-	rest, ok := strings.CutPrefix(title, AssessPrefix+" "+repo+"#")
+// titleNumber extracts N from "<prefix> owner/name#N: title" for the given repo.
+func titleNumber(title, prefix, repo string) (int, bool) {
+	rest, ok := strings.CutPrefix(title, prefix+" "+repo+"#")
 	if !ok {
 		return 0, false
 	}
