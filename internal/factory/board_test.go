@@ -97,6 +97,13 @@ func TestBuildBoardAllSevenColumns(t *testing.T) {
 	if got := nums(b.Done); len(got) != 1 || got[0] != 99 || b.Done[0].PR == nil || b.Done[0].PR.Number != 990 {
 		t.Fatalf("done wrong: %+v", b.Done)
 	}
+	emptyJSON, err := json.Marshal(buildBoard(nil, nil, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(emptyJSON), "null") {
+		t.Fatalf("empty board must serialize empty arrays, not null: %s", emptyJSON)
+	}
 }
 
 func TestBoardGraphQLFallbackToThreadPRs(t *testing.T) {

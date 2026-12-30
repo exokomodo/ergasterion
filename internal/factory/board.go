@@ -293,7 +293,8 @@ func buildBoard(inputs []boardRepoData, queue []QueueEntry, freeSlots int) Board
 	sort.SliceStable(readyCards, func(i, j int) bool {
 		return readyCards[i].Position < readyCards[j].Position
 	})
-	b.Ready = append(readyCards, readyFallback...)
+	b.Ready = append(b.Ready, readyCards...)
+	b.Ready = append(b.Ready, readyFallback...)
 
 	var done []BoardCard
 	for k, c := range doneByKey {
