@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -44,10 +45,10 @@ func (f *Factory) openIssues(ctx context.Context, r Repo) ([]Issue, error) {
 	return is, nil
 }
 
-// InvalidateIssues drops cached issue lists, permission lookups, and dependency lookups (after a tick or an action changed labels).
+// InvalidateIssues drops cached issue lists, permission lookups, PR lookups, and dependency lookups (after a tick or an action changed labels).
 func (f *Factory) InvalidateIssues() {
 	f.imu.Lock()
-	f.icache, f.dcache, f.pcache = nil, nil, nil
+	f.icache, f.dcache, f.pcache, f.prcache = nil, nil, nil, nil
 	f.imu.Unlock()
 }
 
@@ -104,15 +105,205 @@ func (f *Factory) target(ctx context.Context, repo string, number int) (Repo, Is
 }
 
 // MarkReady adds the repo's ready label to an open issue so the next tick can dispatch it.
+// If the issue is currently labeled blocked, blocked is removed in the same edit.
 func (f *Factory) MarkReady(ctx context.Context, repo string, number int) error {
-	r, _, err := f.target(ctx, repo, number)
+	_, err := f.markReady(ctx, repo, number)
+	return err
+}
+
+func (f *Factory) markReady(ctx context.Context, repo string, number int) (unblocked bool, err error) {
+	r, is, err := f.target(ctx, repo, number)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if _, err := f.ghRun(ctx, "", "", "issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", r.Label); err != nil {
-		return fmt.Errorf("could not add %s (%v): check `gh auth status` and retry", r.Label, err)
+	args := []string{"issue", "edit", strconv.Itoa(number), "-R", r.Name, "--add-label", r.Label}
+	if is.has(labelBlocked) {
+		args = append(args, "--remove-label", labelBlocked)
+		unblocked = true
 	}
-	return nil
+	if _, err := f.ghRun(ctx, "", "", args...); err != nil {
+		return false, fmt.Errorf("could not add %s (%v): check `gh auth status` and retry", r.Label, err)
+	}
+	return unblocked, nil
+}
+
+// Unready removes ready, deps-ok, and blocked labels from a non-in-progress issue to return it to Backlog.
+func (f *Factory) Unready(ctx context.Context, repo string, number int) ([]string, error) {
+	r, is, err := f.target(ctx, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	if is.has(labelInProgress) {
+		return nil, InputError(fmt.Sprintf("%s#%d is in progress: use Kick out to stop it and return it to the backlog", repo, number))
+	}
+	var remove []string
+	for _, lbl := range []string{r.Label, labelDepsOK, labelBlocked} {
+		if is.has(lbl) {
+			remove = append(remove, lbl)
+		}
+	}
+	if len(remove) == 0 {
+		return nil, InputError(fmt.Sprintf("%s#%d is already in the backlog", repo, number))
+	}
+	args := []string{"issue", "edit", strconv.Itoa(number), "-R", r.Name}
+	for _, lbl := range remove {
+		args = append(args, "--remove-label", lbl)
+	}
+	if _, err := f.ghRun(ctx, "", "", args...); err != nil {
+		return nil, fmt.Errorf("could not remove labels (%v): check `gh auth status` and retry", err)
+	}
+	return remove, nil
+}
+
+// KickResult reports what KickOut changed and any non-fatal warnings from follow-up steps.
+type KickResult struct {
+	RemovedLabels  []string `json:"removedLabels"`
+	StoppedThreads []string `json:"stoppedThreads"`
+	SettledThreads []string `json:"settledThreads,omitempty"`
+	ClosedPRs      []int    `json:"closedPRs"`
+	Warnings       []string `json:"warnings,omitempty"`
+	Message        string   `json:"message"`
+}
+
+// KickOut removes an issue from active work/queue, optionally posts a reason comment, closes open
+// factory-owned pull requests, and tells active factory T3 threads to stop and settle.
+func (f *Factory) KickOut(ctx context.Context, repo string, number int, reason string, closePR bool) (KickResult, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxText {
+		return KickResult{}, InputError(fmt.Sprintf("reason is longer than %d characters: shorten it", maxText))
+	}
+	r, is, err := f.target(ctx, repo, number)
+	if err != nil {
+		return KickResult{}, err
+	}
+	res := KickResult{
+		RemovedLabels:  []string{},
+		StoppedThreads: []string{},
+		ClosedPRs:      []int{},
+	}
+
+	threads, terr := f.Threads(ctx, r.Path)
+	var matchedThreads []Thread
+	hasActiveThread := false
+	if terr == nil {
+		for _, t := range threads {
+			if n, ok := titleNumber(t.Title, TitlePrefix, r.Name); ok && n == number {
+				matchedThreads = append(matchedThreads, t)
+				if t.IsActive() || t.WaitingForInput {
+					hasActiveThread = true
+				}
+			}
+		}
+	}
+	if !is.has(labelInProgress) && !is.has(r.Label) && !hasActiveThread {
+		if terr != nil {
+			return KickResult{}, fmt.Errorf("cannot check threads for %s#%d (%v)", repo, number, terr)
+		}
+		return KickResult{}, InputError(fmt.Sprintf("%s#%d is not in progress or ready: reload the dashboard", repo, number))
+	}
+	if terr != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("could not list threads: %v", terr))
+	}
+
+	// Step 1: Remove labels first so the next tick cannot re-dispatch while follow-up runs.
+	var remove []string
+	for _, lbl := range []string{labelInProgress, r.Label, labelDepsOK} {
+		if is.has(lbl) {
+			remove = append(remove, lbl)
+		}
+	}
+	if len(remove) > 0 {
+		args := []string{"issue", "edit", strconv.Itoa(number), "-R", r.Name}
+		for _, lbl := range remove {
+			args = append(args, "--remove-label", lbl)
+		}
+		if _, err := f.ghRun(ctx, "", "", args...); err != nil {
+			return KickResult{}, fmt.Errorf("could not remove labels (%v): nothing was changed; check `gh auth status` and retry", err)
+		}
+		res.RemovedLabels = remove
+	}
+
+	// Step 2: Optional reason comment via stdin.
+	if reason != "" {
+		if _, err := f.ghRun(ctx, "", reason, "issue", "comment", strconv.Itoa(number), "-R", r.Name, "--body-file", "-"); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("could not post comment: %v", err))
+		}
+	}
+
+	// Step 3: Close matched open factory-owned PRs (removing them from review / merge queues).
+	if closePR {
+		prNums := map[int]bool{}
+		for _, t := range matchedThreads {
+			for _, p := range parseThreadPRs(t.PullRequests) {
+				if strings.EqualFold(p.Repository, r.Name) && strings.EqualFold(p.State, "open") && p.Number > 0 {
+					prNums[p.Number] = true
+				}
+			}
+		}
+		if prs, perr := f.openPRs(ctx, r); perr == nil {
+			prefix := strconv.Itoa(number) + "_"
+			for _, p := range prs {
+				if strings.HasPrefix(p.HeadRefName, prefix) && p.Number > 0 {
+					prNums[p.Number] = true
+				}
+			}
+		} else {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("could not inspect open PRs: %v", perr))
+		}
+		var nums []int
+		for n := range prNums {
+			nums = append(nums, n)
+		}
+		sort.Ints(nums)
+		for _, n := range nums {
+			if _, err := f.ghRun(ctx, "", "", "pr", "close", strconv.Itoa(n), "-R", r.Name, "--comment", "Closed: kicked out and unreadied from ergasterion."); err != nil {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("could not close PR #%d: %v", n, err))
+				continue
+			}
+			res.ClosedPRs = append(res.ClosedPRs, n)
+		}
+	}
+
+	// Step 4: Instruct active factory threads to stop and settle; settle completed/inactive unsettled ones.
+	stopMsg := fmt.Sprintf("Stop work on %s#%d immediately: this issue was kicked out and unreadied from ergasterion. Do not make further edits, commits, pushes, or merges. Unwatch any pull request you were watching, then settle this thread with t3_thread_organize (action \"settle\", no thread id).", r.Name, number)
+	for _, t := range matchedThreads {
+		if t.IsActive() || t.WaitingForInput {
+			if _, err := f.Run(ctx, "", stopMsg, f.T3, "thread", "send", t.ThreadID, "-"); err != nil {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("could not notify thread %s: %v", t.ThreadID, err))
+				continue
+			}
+			res.StoppedThreads = append(res.StoppedThreads, t.ThreadID)
+		} else if !t.Settled {
+			if _, err := f.Run(ctx, "", "", f.T3, "thread", "settle", t.ThreadID); err != nil {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("could not settle thread %s: %v", t.ThreadID, err))
+				continue
+			}
+			res.SettledThreads = append(res.SettledThreads, t.ThreadID)
+		}
+	}
+
+	var parts []string
+	if len(res.RemovedLabels) > 0 {
+		parts = append(parts, "removed "+strings.Join(res.RemovedLabels, ", "))
+	}
+	if len(res.ClosedPRs) > 0 {
+		prStrs := make([]string, len(res.ClosedPRs))
+		for i, n := range res.ClosedPRs {
+			prStrs[i] = fmt.Sprintf("#%d", n)
+		}
+		parts = append(parts, "closed PR "+strings.Join(prStrs, ", "))
+	}
+	if len(res.StoppedThreads) > 0 {
+		parts = append(parts, fmt.Sprintf("stopped %d thread(s)", len(res.StoppedThreads)))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "kicked out")
+	}
+	res.Message = strings.Join(parts, "; ")
+	if len(res.Warnings) > 0 {
+		res.Message += " (warnings: " + strings.Join(res.Warnings, "; ") + ")"
+	}
+	return res, nil
 }
 
 // Answer posts text as a comment on the issue (skipped when text is blank) and starts an

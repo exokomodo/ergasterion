@@ -49,8 +49,35 @@ func NewServer(f *Factory) *Server {
 		_, _ = w.Write(dashboardHTML)
 	})
 	s.mux.HandleFunc("POST /api/ready", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
-		err := s.f.MarkReady(ctx, req.Repo, req.Number)
-		return map[string]any{"message": "labeled ready, dispatches on the next tick"}, err
+		unblocked, err := s.f.markReady(ctx, req.Repo, req.Number)
+		msg := "labeled ready, dispatches on the next tick"
+		if unblocked {
+			msg = "unblocked and labeled ready, dispatches on the next tick"
+		}
+		return map[string]any{"message": msg, "unblocked": unblocked}, err
+	}))
+	s.mux.HandleFunc("POST /api/unready", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		removed, err := s.f.Unready(ctx, req.Repo, req.Number)
+		msg := "moved to backlog"
+		if len(removed) > 0 {
+			msg = "removed " + strings.Join(removed, ", ") + ", moved to backlog"
+		}
+		return map[string]any{"message": msg, "removedLabels": removed}, err
+	}))
+	s.mux.HandleFunc("POST /api/kick", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
+		closePR := true
+		if req.ClosePR != nil {
+			closePR = *req.ClosePR
+		}
+		res, err := s.f.KickOut(ctx, req.Repo, req.Number, req.Text, closePR)
+		return map[string]any{
+			"message":        res.Message,
+			"removedLabels":  res.RemovedLabels,
+			"stoppedThreads": res.StoppedThreads,
+			"settledThreads": res.SettledThreads,
+			"closedPRs":      res.ClosedPRs,
+			"warnings":       res.Warnings,
+		}, err
 	}))
 	s.mux.HandleFunc("POST /api/deps-ok", s.action(func(ctx context.Context, req actionReq) (map[string]any, error) {
 		err := s.f.DepsOK(ctx, req.Repo, req.Number)
@@ -88,13 +115,14 @@ func NewServer(f *Factory) *Server {
 const maxBody = 256 << 10 // fits maxText characters even when every one is JSON-escaped
 
 type actionReq struct {
-	Repo   string   `json:"repo"`
-	Number int      `json:"number"`
-	Text   string   `json:"text"`
-	Title  string   `json:"title"`
-	Body   string   `json:"body"`
-	Ready  bool     `json:"ready"`
-	Order  []string `json:"order"`
+	Repo    string   `json:"repo"`
+	Number  int      `json:"number"`
+	Text    string   `json:"text"`
+	Title   string   `json:"title"`
+	Body    string   `json:"body"`
+	Ready   bool     `json:"ready"`
+	ClosePR *bool    `json:"closePR,omitempty"`
+	Order   []string `json:"order"`
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

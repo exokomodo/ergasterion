@@ -88,10 +88,11 @@ type Factory struct {
 	mu   sync.Mutex
 	last *TickResult
 
-	imu    sync.Mutex
-	icache map[string]issueEntry // open issues by repo name, see openIssues
-	dcache map[string]rawEntry   // gh api dependency lookups by path, see ghCached
-	pcache map[string]permEntry  // repo viewerPermission lookups by repo name
+	imu     sync.Mutex
+	icache  map[string]issueEntry // open issues by repo name, see openIssues
+	dcache  map[string]rawEntry   // gh api dependency lookups by path, see ghCached
+	pcache  map[string]permEntry  // repo viewerPermission lookups by repo name
+	prcache map[string]prEntry    // open PRs by repo name, see openPRs
 
 	tmu     sync.Mutex
 	tokUser string
