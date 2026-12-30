@@ -580,9 +580,22 @@ func (f *Factory) workerPrompt(r Repo, is Issue, branch string) (string, error) 
 }
 
 func workerPrompt(r Repo, is Issue, branch, ghUser string) (string, error) {
+	wf, err := LoadWorkflow(r.Path)
+	if err != nil {
+		return "", fmt.Errorf("load workflow for %s: %w", r.Name, err)
+	}
 	var b strings.Builder
-	err := promptTmpl.Execute(&b, map[string]any{
-		"Repo": r.Name, "Number": is.Number, "Title": is.Title, "Branch": branch, "Base": r.DefaultBranch, "GHUser": ghUser,
+	err = promptTmpl.Execute(&b, map[string]any{
+		"Repo":           r.Name,
+		"Number":         is.Number,
+		"Title":          is.Title,
+		"Branch":         branch,
+		"Base":           r.DefaultBranch,
+		"GHUser":         ghUser,
+		"CustomWorkflow": wf.Custom,
+		"WorkflowPrompt": wf.Prompt,
+		"WorkflowGraph":  wf.formatGraph(),
+		"ExitConditions": wf.formatExitConditions(),
 	})
 	return b.String(), err
 }

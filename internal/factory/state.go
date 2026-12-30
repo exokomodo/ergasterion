@@ -135,18 +135,19 @@ func backlogIssue(is Issue) BacklogIssue {
 
 // RepoQueue is the label-based queue of one repo.
 type RepoQueue struct {
-	Name       string         `json:"name"`
-	Path       string         `json:"path"`
-	Label      string         `json:"label"`
-	Provider   string         `json:"provider,omitempty"`
-	Model      string         `json:"model,omitempty"`
-	Ready      []IssueRef     `json:"ready"`
-	InProgress []IssueRef     `json:"inProgress"`
-	Blocked    []IssueRef     `json:"blocked"`
-	Held       []HeldIssue    `json:"held"` // ready, but waiting on unresolved dependencies
-	Backlog    []BacklogIssue `json:"backlog"`
-	Error      string         `json:"error,omitempty"`
-	Warning    string         `json:"warning,omitempty"`
+	Name       string           `json:"name"`
+	Path       string           `json:"path"`
+	Label      string           `json:"label"`
+	Provider   string           `json:"provider,omitempty"`
+	Model      string           `json:"model,omitempty"`
+	Ready      []IssueRef       `json:"ready"`
+	InProgress []IssueRef       `json:"inProgress"`
+	Blocked    []IssueRef       `json:"blocked"`
+	Held       []HeldIssue      `json:"held"` // ready, but waiting on unresolved dependencies
+	Backlog    []BacklogIssue   `json:"backlog"`
+	Workflow   *WorkflowSummary `json:"workflow,omitempty"`
+	Error      string           `json:"error,omitempty"`
+	Warning    string           `json:"warning,omitempty"`
 }
 
 // Limits are the configured dispatch limits plus current usage of them.
@@ -285,7 +286,8 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		}
 		provider, model := f.Config.RepoModel(r)
 		q := RepoQueue{Name: r.Name, Path: r.Path, Label: r.Label, Provider: provider, Model: model,
-			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Held: []HeldIssue{}, Backlog: []BacklogIssue{}}
+			Ready: []IssueRef{}, InProgress: []IssueRef{}, Blocked: []IssueRef{}, Held: []HeldIssue{}, Backlog: []BacklogIssue{},
+			Workflow: SummarizeWorkflow(r.Path)}
 		if res[i].ierr != nil {
 			q.Error = res[i].ierr.Error()
 		} else if res[i].perr == nil && !canLabelPermission(res[i].perm) {

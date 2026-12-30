@@ -227,6 +227,8 @@ func (f *Factory) Doctor(ctx context.Context, t3Err, ghErr error) []Check {
 			}
 			add(r.Name+": labels", err, "rerun `ergasterion repo add "+r.Path+"` to create them")
 		}
+		_, wfErr := LoadWorkflow(r.Path)
+		add(r.Name+": workflow", wfErr, "fix "+filepath.Join(r.Path, WorkflowDir)+" or run `ergasterion workflow validate --dir "+r.Path+"`")
 	}
 	return cs
 }

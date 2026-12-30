@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,6 +35,8 @@ Usage:
   ergasterion run                          tick on the interval and serve the dashboard
   ergasterion serve                        serve the dashboard only
   ergasterion dashboard [-o FILE]          write a static HTML snapshot (stdout by default)
+  ergasterion verify [--dir PATH] [--json] run .ergasterion pre-review exit conditions
+  ergasterion workflow <subcmd> [flags]    show, validate, graph, or init .ergasterion/
 
 Limits: at most maxConcurrent agents may be working (building and testing), and
 at most maxActive in total, counting agents idle while their PR waits on checks,
@@ -128,6 +131,10 @@ func run(args []string) error {
 			return err
 		}
 		return doctor(ctx, f, cfgPath, t3Err, ghErr)
+	case "verify":
+		return verifyCmd(ctx, rest)
+	case "workflow":
+		return workflowCmd(rest)
 	}
 	return fmt.Errorf("unknown command %q: run `ergasterion --help` for usage", cmd)
 }
@@ -303,4 +310,134 @@ func doTick(ctx context.Context, f *factory.Factory, srv *factory.Server) {
 		fmt.Fprintln(os.Stderr, "tick error:", err)
 	}
 	srv.Invalidate()
+}
+
+func verifyCmd(ctx context.Context, args []string) error {
+	fs := newFlags("verify", "[--dir PATH] [--json]")
+	dir := fs.String("dir", ".", "repository path containing .ergasterion/")
+	asJSON := fs.Bool("json", false, "print JSON results")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	wf, err := factory.LoadWorkflow(*dir)
+	if err != nil {
+		return err
+	}
+	results, passed := factory.RunExitConditions(ctx, *dir, wf)
+	if *asJSON {
+		out := map[string]any{"passed": passed, "results": results}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(out); err != nil {
+			return err
+		}
+	} else if len(results) == 0 {
+		fmt.Println("ok    no exit conditions configured")
+	} else {
+		for _, r := range results {
+			if r.Passed {
+				fmt.Printf("ok    %s (%s, %dms)\n", r.Name, r.Kind, r.DurationMS)
+			} else {
+				fmt.Printf("FAIL  %s (%s, exit %d, %dms): %s\n", r.Name, r.Kind, r.ExitCode, r.DurationMS, r.Error)
+				if s := strings.TrimSpace(r.Stdout); s != "" {
+					fmt.Printf("      stdout: %s\n", s)
+				}
+				if s := strings.TrimSpace(r.Stderr); s != "" {
+					fmt.Printf("      stderr: %s\n", s)
+				}
+			}
+		}
+	}
+	if !passed {
+		return errors.New("one or more pre-review exit conditions failed")
+	}
+	return nil
+}
+
+func workflowCmd(args []string) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Print("Usage:\n  ergasterion workflow show [--dir PATH] [--json]\n  ergasterion workflow validate [--dir PATH]\n  ergasterion workflow graph [--dir PATH] [--repo OWNER/NAME] [--issue N]\n  ergasterion workflow init [--dir PATH]\n")
+		if len(args) == 0 {
+			return errors.New("missing workflow subcommand: use show, validate, graph, or init")
+		}
+		return nil
+	}
+	switch args[0] {
+	case "show":
+		fs := newFlags("workflow show", "[--dir PATH] [--json]")
+		dir := fs.String("dir", ".", "repository path")
+		asJSON := fs.Bool("json", false, "print JSON")
+		if err := parse(fs, args[1:]); err != nil {
+			return err
+		}
+		wf, err := factory.LoadWorkflow(*dir)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(wf)
+		}
+		mode := "default"
+		if wf.Custom {
+			mode = "custom (" + wf.SourceDir + ")"
+		}
+		fmt.Printf("workflow: %s\n", mode)
+		if len(wf.PromptSources) > 0 {
+			fmt.Printf("prompt sources: %s\n", strings.Join(wf.PromptSources, ", "))
+		}
+		fmt.Printf("nodes: %d, edges: %d, exit conditions: %d\n", len(wf.Graph.Nodes), len(wf.Graph.Edges), len(wf.ExitConditions))
+		fmt.Printf("\nprompt:\n%s\n", wf.Prompt)
+		return nil
+	case "validate":
+		fs := newFlags("workflow validate", "[--dir PATH]")
+		dir := fs.String("dir", ".", "repository path")
+		if err := parse(fs, args[1:]); err != nil {
+			return err
+		}
+		wf, err := factory.LoadWorkflow(*dir)
+		if err != nil {
+			return err
+		}
+		mode := "default"
+		if wf.Custom {
+			mode = "custom"
+		}
+		fmt.Printf("ok (%s: %d nodes, %d edges, %d exit condition(s))\n", mode, len(wf.Graph.Nodes), len(wf.Graph.Edges), len(wf.ExitConditions))
+		return nil
+	case "graph":
+		fs := newFlags("workflow graph", "[--dir PATH] [--repo OWNER/NAME] [--issue N]")
+		dir := fs.String("dir", ".", "repository path")
+		repo := fs.String("repo", "", "owner/name")
+		issue := fs.Int("issue", 0, "issue number")
+		if err := parse(fs, args[1:]); err != nil {
+			return err
+		}
+		wf, err := factory.LoadWorkflow(*dir)
+		if err != nil {
+			return err
+		}
+		b, err := factory.OrganonGraphJSON(wf, *repo, *issue, "", "")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(b))
+		return nil
+	case "init":
+		fs := newFlags("workflow init", "[--dir PATH]")
+		dir := fs.String("dir", ".", "repository path")
+		if err := parse(fs, args[1:]); err != nil {
+			return err
+		}
+		created, err := factory.InitWorkflow(*dir)
+		if err != nil {
+			return err
+		}
+		for _, c := range created {
+			fmt.Println("created", c)
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown workflow subcommand %q: use show, validate, graph, or init", args[0])
 }

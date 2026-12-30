@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "prompt_file": "prompt.md",
+  "graph": {
+    "title": "ergasterion implementation workflow",
+    "default_cycle_budget": 3,
+    "nodes": [
+      {
+        "id": "plan",
+        "kind": "task",
+        "title": "Plan minimal stdlib-only changes",
+        "description": "Review existing internal/factory files and tests before editing."
+      },
+      {
+        "id": "implement",
+        "kind": "task",
+        "title": "Write tests and implement",
+        "description": "Keep Go 1.22 compatibility with zero third-party dependencies."
+      },
+      {
+        "id": "verify",
+        "kind": "verification",
+        "title": "Run formatting, vet, and tests",
+        "description": "Ensure gofmt, go vet, and go test pass locally."
+      }
+    ],
+    "edges": [
+      { "from": "plan", "to": "implement", "kind": "depends_on" },
+      { "from": "implement", "to": "verify", "kind": "depends_on" },
+      { "from": "verify", "to": "implement", "kind": "on_fail", "max_traversals": 3 }
+    ]
+  },
+  "exit_conditions": [
+    {
+      "name": "gofmt",
+      "kind": "shell",
+      "command": "test -z \"$(gofmt -l .)\""
+    },
+    {
+      "name": "go-vet",
+      "kind": "shell",
+      "command": "GOTOOLCHAIN=go1.25.0+auto go vet ./..."
+    },
+    {
+      "name": "go-test",
+      "kind": "shell",
+      "command": "GOTOOLCHAIN=go1.25.0+auto go test ./..."
+    }
+  ]
+}
