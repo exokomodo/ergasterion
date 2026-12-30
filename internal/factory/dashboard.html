@@ -543,11 +543,11 @@ function renderBoard() {
   if (assess.length) extras.push(el("details", { "data-key": "assess" }, el("summary", {}, `Assessing (${assess.length})`),
     el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, assess.map(t => el("tr", {},
       el("td", {}, status(t.status)), el("td", {}, link(t.link, parseThread(t).ref + " " + parseThread(t).title)), el("td", { class: "muted" }, t.repo),
-      el("td", { class: "muted" }, ago(t.updatedAt, now))))))));
+      el("td", { class: "muted" }, ago(t.updatedAt, now)))))))));
   if (other.length) extras.push(el("details", { "data-key": "other" }, el("summary", {}, `Other threads in active repos (${other.length})`),
     el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, other.map(t => el("tr", {},
       el("td", {}, status(t.status)), el("td", {}, link(t.link, t.title || t.threadId)), el("td", { class: "muted" }, t.repo),
-      el("td", { class: "muted" }, ago(t.updatedAt, now))))))));
+      el("td", { class: "muted" }, ago(t.updatedAt, now)))))))));
   document.getElementById("board-extra").replaceChildren(...extras);
   for (const d of document.querySelectorAll("#board-extra details[data-key]")) if (openExtra.has(d.dataset.key)) d.open = true;
 }
