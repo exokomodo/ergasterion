@@ -135,7 +135,7 @@ func body(s string) func(*Issue) { return func(i *Issue) { i.Body = s } }
 func depCalls(fr *fakeRun) []string {
 	var hits []string
 	for _, c := range fr.called("gh api") {
-		if !strings.HasPrefix(c, "gh api repos/o/r/issues?") {
+		if !strings.HasPrefix(c, "gh api repos/o/r/issues?") && !strings.HasPrefix(c, "gh api graphql") {
 			hits = append(hits, c)
 		}
 	}

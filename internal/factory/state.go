@@ -205,6 +205,7 @@ type State struct {
 	Stats       Stats        `json:"stats"`
 	Errors      []string     `json:"errors"`
 	Queue       []QueueEntry `json:"queue"`   // dispatchable ready issues across repos, in dispatch order
+	Board       Board        `json:"board"`   // 7-column Kanban board derived from issues, PRs, and threads
 	Actions     bool         `json:"actions"` // the live server accepts mark-ready and answer requests
 	GHUser      string       `json:"ghUser,omitempty"`
 }
@@ -237,6 +238,7 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		terr    error
 		issues  []Issue
 		ierr    error
+		prs     []PRInfo
 		perm    string
 		perr    error
 		held    map[int][]Blocker
@@ -251,11 +253,29 @@ func (f *Factory) BuildState(ctx context.Context) State {
 			res[i].issues, res[i].ierr = f.openIssues(ctx, r)
 			res[i].perm, res[i].perr = f.repoPermissionCached(ctx, r)
 			res[i].held = map[int][]Blocker{}
+			needPRs := false
 			for _, is := range res[i].issues {
+				if is.PullRequest == nil && is.has(labelInProgress) {
+					needPRs = true
+				}
 				if SkipReason(is, r.Label) == "" {
 					if bs := f.blockers(ctx, r, is); len(bs) > 0 {
 						res[i].held[is.Number] = bs
 					}
+				}
+			}
+			if !needPRs {
+				for _, t := range res[i].threads {
+					if t.IsFactory() && (t.IsActive() || t.WaitingForInput) {
+						needPRs = true
+						break
+					}
+				}
+			}
+			if needPRs {
+				// Graceful fallback: board falls back to thread.pullRequests if GraphQL is unavailable.
+				if prs, err := f.openPRs(ctx, r); err == nil {
+					res[i].prs = prs
 				}
 			}
 		}(i, r)
@@ -334,6 +354,17 @@ func (f *Factory) BuildState(ctx context.Context) State {
 		st.Errors = append(st.Errors, oerr.Error())
 	}
 	st.Queue = queueEntries(orderQueue(ready, saved, repos))
+	boardInputs := make([]boardRepoData, len(repos))
+	for i, r := range repos {
+		boardInputs[i] = boardRepoData{
+			repo:    r,
+			issues:  res[i].issues,
+			threads: res[i].threads,
+			prs:     res[i].prs,
+			held:    res[i].held,
+		}
+	}
+	st.Board = buildBoard(boardInputs, st.Queue, st.Limits.FreeSlots)
 	// Active first, then most recently updated (RFC 3339 strings sort chronologically).
 	sort.SliceStable(st.Threads, func(i, j int) bool {
 		a, b := st.Threads[i], st.Threads[j]

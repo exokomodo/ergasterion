@@ -5,142 +5,160 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ergasterion</title>
 <style>
-:root { color-scheme: light; --page: #f9f9f9; --card: #fff; --fg: #191919; --muted: #666; --line: #e7e7e7; --ring: rgba(11,11,11,.1);
-  --accent: #257de0; --link: #1b64be; --good: #006c10; --warn: #9a6700; --warn-fill: #fbb315; --bad: #c62f30; --bad-fill: #dc3c3d; }
-@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #0b0b0b; --card: #191919; --fg: #efefef; --muted: #9c9c9c; --line: #303030; --ring: rgba(255,255,255,.1);
-  --accent: #338ced; --link: #6aabf1; --good: #53c556; --warn: #fbb315; --warn-fill: #fbb315; --bad: #eb6263; --bad-fill: #dc3c3d; } }
+:root { color-scheme: light; --page: #f6f7f9; --card: #fff; --col-bg: #eef0f4; --fg: #181a1f; --muted: #5d6470; --line: #dcdfe5; --ring: rgba(11,11,11,.1);
+  --accent: #257de0; --link: #1b64be; --good: #006c10; --warn: #9a6700; --warn-fill: #fbb315; --bad: #c62f30; --bad-fill: #dc3c3d; --review: #6b4cd6; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #0c0d10; --card: #181a20; --col-bg: #12141a; --fg: #efefef; --muted: #9ca3af; --line: #2d313b; --ring: rgba(255,255,255,.1);
+  --accent: #3d95f5; --link: #70b0fa; --good: #53c556; --warn: #fbb315; --warn-fill: #fbb315; --bad: #eb6263; --bad-fill: #dc3c3d; --review: #a58bff; } }
 * { box-sizing: border-box; }
-body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--page); margin: 0 auto; padding: 1.5rem 1rem 3rem; max-width: 72rem; }
-h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1rem; margin: 2rem 0 .75rem; } h3 { font-size: .95rem; margin: 0 0 .5rem; }
-a { color: var(--link); } .muted { color: var(--muted); } .small { font-size: .85rem; } p { margin: .25rem 0; }
-#summary { margin: .25rem 0 1rem; }
-[role=tablist] { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
-[role=tab] { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: .5rem .75rem; cursor: pointer; white-space: nowrap; }
+body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--page); margin: 0 auto; padding: 1.25rem 1rem 2.5rem; max-width: 72rem; }
+body.wide { max-width: none; padding: 1rem 1rem 2rem; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; margin-bottom: .5rem; }
+.hdr-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; }
+h1 { font-size: 1.2rem; margin: 0; } h2 { font-size: 1rem; margin: 1.75rem 0 .65rem; } h3 { font-size: .92rem; margin: 0 0 .4rem; }
+a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+.muted { color: var(--muted); } .small { font-size: .8rem; } p { margin: .2rem 0; }
+#summary { margin: 0; }
+[role=tablist] { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); overflow-x: auto; margin-bottom: .75rem; }
+[role=tab] { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: .45rem .75rem; cursor: pointer; white-space: nowrap; }
 [role=tab][aria-selected=true] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
 [role=tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.badge { display: inline-block; min-width: 1.4em; margin-left: .35rem; padding: 0 .35rem; border-radius: 1em; background: var(--line); color: var(--fg); font-size: .8rem; text-align: center; font-weight: 400; }
+.badge { display: inline-block; min-width: 1.35em; margin-left: .35rem; padding: 0 .35rem; border-radius: 1em; background: var(--line); color: var(--fg); font-size: .75rem; text-align: center; font-weight: 500; }
 .dot { color: var(--warn); margin-left: .25rem; }
-[role=tabpanel] { padding-top: .5rem; }
-@media (max-width: 30rem) { [role=tab] { padding: .5rem .45rem; } }
-.card { background: var(--card); border: 1px solid var(--ring); border-radius: 8px; padding: 1rem; }
-.list { display: grid; gap: .75rem; }
-.row { display: grid; gap: .15rem; }
-.row .meta { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .85rem; color: var(--muted); }
-.attention { border-left: 3px solid var(--warn-fill); }
+[role=tabpanel] { padding-top: .25rem; }
+.card { background: var(--card); border: 1px solid var(--ring); border-radius: 8px; padding: .75rem; }
+.attention { border-left: 3px solid var(--warn-fill); margin-bottom: .75rem; }
 .attention ul { margin: .25rem 0 0; padding-left: 1.2rem; }
-.st { font-weight: 600; white-space: nowrap; } .st-run { color: var(--accent); } .st-wait { color: var(--warn); } .st-ok { color: var(--good); } .st-bad { color: var(--bad); } .st-idle { color: var(--muted); }
+.st { font-weight: 600; white-space: nowrap; } .st-run { color: var(--accent); } .st-wait { color: var(--warn); } .st-ok { color: var(--good); } .st-bad { color: var(--bad); } .st-rev { color: var(--review); } .st-idle { color: var(--muted); }
+.board-bar { display: flex; flex-wrap: wrap; gap: .5rem .85rem; align-items: center; margin-bottom: .7rem; }
+input[type=search], input[type=text], textarea, select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .32rem .5rem; }
+input[type=search] { flex: 1 1 14rem; min-width: 10rem; max-width: 24rem; }
+select { max-width: 16rem; }
+.cap-pill { margin-left: auto; font-size: .8rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: .2rem .65rem; white-space: nowrap; }
+.kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17.5rem, 1fr); gap: .65rem; overflow-x: auto; align-items: start; padding-bottom: .6rem; }
+.kcol { background: var(--col-bg); border: 1px solid var(--line); border-top: 3px solid var(--col, var(--muted)); border-radius: 8px; padding: .55rem; min-width: 0; }
+.kcol-backlog { --col: var(--muted); }
+.kcol-ready { --col: var(--accent); }
+.kcol-blocked { --col: var(--bad); }
+.kcol-in_progress { --col: var(--accent); }
+.kcol-in_review { --col: var(--review); }
+.kcol-merging { --col: var(--warn-fill); }
+.kcol-done { --col: var(--good); }
+.khead { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .5rem; }
+.khead-title { font-size: .85rem; font-weight: 700; letter-spacing: .01em; display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.kcards { display: grid; gap: .5rem; max-height: 760px; overflow-y: auto; padding-right: .1rem; }
+.kcard { background: var(--card); border: 1px solid var(--ring); border-radius: 7px; padding: .6rem .65rem; display: grid; gap: .32rem; overflow-wrap: anywhere; }
+.kcard.over { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.kcard.dragging { opacity: .5; }
+.kcard-top { display: flex; align-items: center; justify-content: space-between; gap: .35rem; font-size: .78rem; color: var(--muted); }
+.kcard-ref { display: flex; align-items: center; gap: .3rem; min-width: 0; flex-wrap: wrap; }
+.kcard-title { font-size: .88rem; line-height: 1.32; font-weight: 500; }
+.kcard-meta { display: flex; flex-wrap: wrap; gap: .22rem .55rem; font-size: .76rem; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: .22rem; }
+.chip { display: inline-block; padding: .02rem .4rem; border: 1px solid var(--line); border-radius: 1em; font-size: .71rem; color: var(--muted); line-height: 1.4; }
+.chip.next { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.chip.ok { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good); }
+.chip.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); color: var(--warn); }
+.chip.bad { border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); color: var(--bad); }
+.chip.rev { border-color: color-mix(in srgb, var(--review) 50%, var(--line)); color: var(--review); }
+.blockers { font-size: .76rem; color: var(--muted); display: grid; gap: .15rem; }
+.acts { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .1rem; }
+.mv-acts { display: flex; gap: .2rem; align-items: center; }
+button.b { font: inherit; font-size: .76rem; padding: .18rem .5rem; border: 1px solid var(--ring); border-radius: 5px; background: var(--page); color: var(--fg); cursor: pointer; }
+button.b.main { font-weight: 600; border-color: var(--accent); color: var(--link); }
+button.b.danger { border-color: color-mix(in srgb, var(--bad) 50%, var(--ring)); color: var(--bad); }
+button.b.tiny { padding: .08rem .32rem; font-size: .72rem; }
+button.b:disabled, button.b[aria-disabled=true] { opacity: .45; cursor: default; }
+button.b:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); font-size: .95rem; line-height: 1; padding: 0 .12rem; }
+.pos { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--muted); }
+.ans { display: grid; gap: .35rem; margin-top: .35rem; } .ans textarea { width: 100%; min-height: 5rem; resize: vertical; font-size: .82rem; } .ans input[type=text] { width: 100%; }
+.k-empty { font-size: .78rem; color: var(--muted); padding: .35rem .15rem; }
+.k-res { font-size: .76rem; margin: .1rem 0 0; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem; }
-.tile .v { font-size: 2rem; font-weight: 600; line-height: 1.2; } .tile .l { color: var(--muted); font-size: .85rem; }
+.tile .v { font-size: 1.85rem; font-weight: 600; line-height: 1.2; } .tile .l { color: var(--muted); font-size: .8rem; }
 .gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .75rem; }
-.gauge .pct { font-size: 2.75rem; font-weight: 600; line-height: 1.1; }
-.gauge .bar { position: relative; height: 14px; margin: 1.6rem 0 .5rem; border-radius: 7px; background: color-mix(in srgb, var(--fill) 20%, var(--card)); }
+.gauge .pct { font-size: 2.5rem; font-weight: 600; line-height: 1.1; }
+.gauge .bar { position: relative; height: 14px; margin: 1.5rem 0 .45rem; border-radius: 7px; background: color-mix(in srgb, var(--fill) 20%, var(--card)); }
 .gauge .bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: var(--fill); }
 .gauge .ceil { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--fg); }
-.gauge .ceil > span { position: absolute; bottom: 100%; transform: translateX(-50%); font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.gauge .ceil > span { position: absolute; bottom: 100%; transform: translateX(-50%); font-size: .72rem; color: var(--muted); white-space: nowrap; }
 .g-ok { --fill: var(--accent); } .g-near { --fill: var(--warn-fill); } .g-over { --fill: var(--bad-fill); }
-table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .4rem .75rem .4rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; color: var(--muted); font-size: .8rem; } td.n { font-variant-numeric: tabular-nums; }
-.hbar { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); margin-top: .45rem; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .42rem .75rem .42rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .78rem; } td.n { font-variant-numeric: tabular-nums; }
+.hbar { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); margin-top: .4rem; }
 .scroll { overflow-x: auto; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; }
-details > summary { cursor: pointer; color: var(--muted); } details { margin-top: 1.5rem; }
-code, pre { font-size: .85rem; } pre { white-space: pre-wrap; margin: .5rem 0 0; }
-ul.plain { list-style: none; padding: 0; margin: .25rem 0 .75rem; } ul.plain li { margin: .2rem 0; overflow-wrap: anywhere; }
-ul.plain li.held { margin: .5rem 0; }
-.bl-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .5rem 0 .25rem; }
-input[type=search], input[type=text], textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
-input[type=search] { flex: 1 1 14rem; min-width: 0; }
-details.bl { margin-top: .75rem; } details.bl > summary { color: var(--fg); font-weight: 600; }
-ul.bl-list { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .5rem; }
-.bl-row { padding: .6rem .75rem; overflow-wrap: anywhere; }
-.chip { display: inline-block; margin-left: .3rem; padding: 0 .45rem; border: 1px solid var(--line); border-radius: 1em; font-size: .75rem; color: var(--muted); }
-.acts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
-button.b { font: inherit; font-size: .85rem; padding: .25rem .7rem; border: 1px solid var(--ring); border-radius: 6px; background: var(--page); color: var(--fg); cursor: pointer; }
-button.b.main { font-weight: 600; border-color: var(--accent); }
-button.b:disabled, button.b[aria-disabled=true] { opacity: .5; cursor: default; }
-button.b:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ans { display: grid; gap: .4rem; margin-top: .6rem; } .ans textarea { width: 100%; min-height: 6rem; resize: vertical; } .ans input[type=text] { width: 100%; }
-/* Pinned to the visible width of the scrolling repos table so the form never needs horizontal scroll. */
-/* Dispatch order: rows wrap so the buttons drop below the title on a phone. */
-ol.dq { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .35rem; }
-.dq > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .5rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
-.dq .pos { min-width: 1.8em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.dq .main { flex: 1 1 12rem; min-width: 0; } .dq .acts { margin: 0 0 0 auto; }
-.grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); font-size: 1.1rem; padding: 0 .2rem; }
-.dq > li.over { outline: 2px dashed var(--accent); outline-offset: 1px; } .dq > li.dragging { opacity: .5; }
-.chip.next { border-color: var(--accent); color: var(--fg); }
+details > summary { cursor: pointer; color: var(--muted); } details { margin-top: 1rem; }
+code, pre { font-size: .82rem; } pre { white-space: pre-wrap; margin: .4rem 0 0; }
 .nf { position: sticky; left: 0; max-width: min(36rem, calc(100vw - 2rem)); } .nf .ans { margin-top: 0; }
 </style>
 </head>
-<body>
+<body class="wide">
 <header>
-<h1>ergasterion</h1>
-<p id="summary" class="muted">Loading...</p>
-<nav role="tablist" aria-label="Dashboard sections" id="tabs">
-<button role="tab" id="t-work" aria-controls="p-work">Work</button>
-<button role="tab" id="t-queue" aria-controls="p-queue">Queue</button>
-<button role="tab" id="t-backlog" aria-controls="p-backlog">Backlog</button>
-<button role="tab" id="t-metrics" aria-controls="p-metrics">Metrics</button>
-<button role="tab" id="t-repos" aria-controls="p-repos">Repos</button>
-</nav>
+  <div class="hdr-left">
+    <h1>ergasterion</h1>
+    <p id="summary" class="muted small">Loading...</p>
+  </div>
 </header>
+<nav role="tablist" aria-label="Dashboard sections" id="tabs">
+  <button role="tab" id="t-board" aria-controls="p-board">Board</button>
+  <button role="tab" id="t-metrics" aria-controls="p-metrics">Metrics</button>
+  <button role="tab" id="t-repos" aria-controls="p-repos">Repos</button>
+</nav>
 <main>
-<section role="tabpanel" id="p-work" aria-labelledby="t-work"></section>
-<section role="tabpanel" id="p-queue" aria-labelledby="t-queue"></section>
-<section role="tabpanel" id="p-backlog" aria-labelledby="t-backlog">
-<p class="muted small">Open issues that are not ready, in progress, or blocked. Mark one ready to queue it, or answer its open question and the factory assesses whether it is ready.</p>
-<div class="bl-bar">
-<label for="bl-filter">Filter</label>
-<input type="search" id="bl-filter" placeholder="number, title, label, assignee, repo" autocomplete="off">
-<label><input type="checkbox" id="bl-epics" checked> Hide epics</label>
-<span id="bl-count" class="muted small"></span>
-</div>
-<div id="bl-list"></div>
-</section>
-<section role="tabpanel" id="p-metrics" aria-labelledby="t-metrics"></section>
-<section role="tabpanel" id="p-repos" aria-labelledby="t-repos"></section>
+  <section role="tabpanel" id="p-board" aria-labelledby="t-board">
+    <div id="board-att"></div>
+    <div class="board-bar">
+      <input type="search" id="b-filter" placeholder="Filter: number, title, label, assignee, repo" autocomplete="off" aria-label="Filter cards">
+      <select id="b-repo" aria-label="Filter by repository"><option value="">All repos</option></select>
+      <label class="small"><input type="checkbox" id="b-epics" checked> Hide epics</label>
+      <span id="b-count" class="muted small"></span>
+      <span id="b-cap" class="cap-pill"></span>
+    </div>
+    <div id="board-grid" class="kanban" aria-label="Kanban board"></div>
+    <div id="board-extra"></div>
+  </section>
+  <section role="tabpanel" id="p-metrics" aria-labelledby="t-metrics"></section>
+  <section role="tabpanel" id="p-repos" aria-labelledby="t-repos"></section>
 </main>
 <p id="live" class="sr" aria-live="polite"></p>
 <script id="state" type="application/json">null</script>
 <script>
 "use strict";
-// All data is rendered with textContent; issue and thread titles are untrusted input.
+// All dynamic text is rendered with textContent; issue, PR, and thread titles are untrusted input.
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) if (v != null) n.setAttribute(k, v);
   for (const k of kids.flat()) if (k != null && k !== false) n.append(typeof k === "object" ? k : document.createTextNode(String(k)));
   return n;
 }
-const TABS = ["work", "queue", "backlog", "metrics", "repos"];
+const TABS = ["board", "metrics", "repos"];
+const COLUMNS = [
+  { key: "backlog", title: "Backlog" },
+  { key: "ready", title: "Ready" },
+  { key: "blocked", title: "Blocked / Needs Design" },
+  { key: "inProgress", title: "In Progress" },
+  { key: "inReview", title: "In Review" },
+  { key: "merging", title: "Merging / In Queue" },
+  { key: "done", title: "Done" },
+];
 const ACTIVE = ["preparing", "queued", "starting", "running", "waiting"], FAILED = ["failed", "interrupted"];
 const stCls = s => ACTIVE.includes(s) ? (s === "waiting" ? "st-wait" : "st-run") : s === "completed" ? "st-ok" : FAILED.includes(s) || s === "cancelled" || s === "rolled_back" ? "st-bad" : "st-idle";
 const stIcon = { "st-run": "●", "st-wait": "◆", "st-ok": "✓", "st-bad": "✕", "st-idle": "○" };
 const status = (s, extra) => { const c = stCls(s); return el("span", { class: "st " + c }, `${stIcon[c]} ${s}${extra || ""}`); };
-const link = (href, text) => /^https?:\/\//.test(href || "") ? el("a", { href }, text) : text;
+const link = (href, text, cls) => /^https?:\/\//.test(href || "") ? el("a", { href, class: cls || null }, text) : text;
 const DAY = 864e5, WEEK = 7 * DAY;
 function dur(ms) {
   const m = Math.floor(Math.abs(ms) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : m ? `${m} min` : "under a minute";
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : m ? `${m}m` : "<1m";
 }
 const ago = (iso, now) => iso ? dur(now - Date.parse(iso)) + " ago" : "";
 const sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
+const cardKey = c => `${c.repo}#${c.number}`;
 
-// "[ergasterion] owner/name#12: title" (or "[ergasterion:assess] ...") -> issue fields.
-function parse(t) {
+function parseThread(t) {
   const m = /^\[ergasterion(?::assess)?\]\s+([\w.-]+\/[\w.-]+)#(\d+):\s*(.*)$/.exec(t.title || "");
   return m ? { ref: `${m[1]}#${m[2]}`, url: `https://github.com/${m[1]}/issues/${m[2]}`, title: m[3] } : { ref: t.repo, title: t.title || t.threadId };
-}
-
-function threadRow(t, now) {
-  const p = parse(t), prs = Array.isArray(t.pullRequests) ? t.pullRequests : [];
-  return el("div", { class: "card row" },
-    el("div", {}, status(t.status, t.waitingForInput ? " (needs input)" : ""), " ", link(p.url, p.ref)),
-    el("div", {}, p.title),
-    el("div", { class: "meta" }, [
-      [t.providerInstanceId, t.model].filter(Boolean).join(" / ") || null,
-      t.active ? `active for ${dur(now - Date.parse(t.createdAt))}` : `finished ${ago(t.updatedAt, now)}`,
-      link(t.link, "Open thread"),
-      ...prs.map(pr => link(pr.url, `PR #${pr.number}${pr.state && pr.state !== "open" ? " (" + pr.state + ")" : ""}`))].filter(Boolean).map(x => el("span", {}, x))));
 }
 
 function gaugeData(st) {
@@ -159,16 +177,15 @@ function attention(st, now) {
   for (const r of st.repos || []) {
     if (r.error) items.push([el("span", { class: "st st-bad" }, "✕ error"), ` ${r.name}: ${r.error}`]);
     if (r.warning) items.push([el("span", { class: "st st-wait" }, "◆ warning"), ` ${r.name}: ${r.warning}`]);
-    for (const i of r.blocked || []) items.push([el("span", { class: "st st-bad" }, "✕ blocked"), " ", link(i.url, `${r.name}#${i.number}`), ` ${i.title}`]);
-    // An open blocker is normal waiting; only a failed check or a blocker closed without being done needs the owner.
+    if (r.workflow && r.workflow.error) items.push([el("span", { class: "st st-bad" }, "✕ workflow"), ` ${r.name}: ${r.workflow.error}`]);
     for (const i of r.held || []) for (const b of i.blockers) if (b.reason)
       items.push([el("span", { class: "st st-wait" }, "◆ held"), " ", link(i.url, `${r.name}#${i.number}`), ` ${b.reason}`]);
   }
   for (const t of st.threads || []) {
     if (t.factory && FAILED.includes(t.status) && now - Date.parse(t.updatedAt) <= WEEK)
-      items.push([status(t.status), " ", link(t.link, parse(t).ref), ` ${parse(t).title}, ${ago(t.updatedAt, now)}`]);
+      items.push([status(t.status), " ", link(t.link, parseThread(t).ref), ` ${parseThread(t).title}, ${ago(t.updatedAt, now)}`]);
     else if (t.waitingForInput)
-      items.push([el("span", { class: "st st-wait" }, "◆ needs input"), " ", link(t.link, parse(t).ref), ` ${parse(t).title}`]);
+      items.push([el("span", { class: "st st-wait" }, "◆ needs input"), " ", link(t.link, parseThread(t).ref), ` ${parseThread(t).title}`]);
   }
   for (const g of gaugeData(st).gauges) if (g.state === "over")
     items.push([el("span", { class: "st st-bad" }, "✕ usage"), ` ${g.p.displayName} ${g.w.label} at ${Math.round(g.w.usedPercent)}%, at or over the ${st.limits.usageCeilingPercent}% ceiling; dispatch pauses`]);
@@ -178,162 +195,41 @@ function attention(st, now) {
   return items;
 }
 
-function work(st, now, att) {
-  const L = st.limits, fac = (st.threads || []).filter(t => t.factory), active = fac.filter(t => t.active);
-  const working = active.filter(t => t.status !== "waiting"), waiting = active.filter(t => t.status === "waiting");
-  const done = fac.filter(t => !t.active).slice(0, 15), assess = (st.threads || []).filter(t => t.assess && t.active);
-  const other = (st.threads || []).filter(t => !t.factory && !(t.assess && t.active));
-  return [
-    att.length ? el("div", { class: "card attention" }, el("h3", {}, "Needs attention"), el("ul", {}, att.map(i => el("li", {}, i)))) : null,
-    el("h2", {}, `Working (${L.working} of ${L.maxConcurrent})`),
-    el("p", { class: "muted small" }, `${L.working + L.waiting} of ${L.maxActive} total. Waiting agents hold no working slot but resume when CI fails or the merge queue rejects their PR.`),
-    working.length ? el("div", { class: "list" }, working.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads working."),
-    el("h2", {}, `Waiting on CI or input (${L.waiting})`),
-    waiting.length ? el("div", { class: "list" }, waiting.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "No factory threads waiting."),
-    el("h2", {}, "Recently finished"),
-    done.length ? el("div", { class: "list" }, done.map(t => threadRow(t, now))) : el("p", { class: "muted" }, "Nothing finished yet."),
-    ...(assess.length ? [el("h2", {}, `Assessing (${assess.length})`), el("div", { class: "list" }, assess.map(t => threadRow(t, now)))] : []),
-    other.length ? el("details", { "data-key": "other" }, el("summary", {}, `Other threads in active repos (${other.length})`),
-      el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, other.map(t => el("tr", {},
-        el("td", {}, status(t.status)), el("td", {}, link(t.link, t.title || t.threadId)), el("td", { class: "muted" }, t.repo),
-        el("td", { class: "muted" }, ago(t.updatedAt, now)))))))) : null,
-  ];
-}
-
-// A held issue lists its blockers and, in the live dashboard, offers Dispatch anyway (adds deps-ok).
-function heldRow(r, i, actions) {
-  const key = `${r.name}#${i.number}`, rs = ui.rows.get(key) || {};
-  return el("li", { class: "held" }, link(i.url, `#${i.number}`), ` ${i.title}`,
-    el("div", { class: "meta muted small" }, el("span", { class: "st st-wait" }, "◆ waiting on"),
-      i.blockers.flatMap((b, n) => [n ? ", " : " ", link(b.url, b.ref), ` ${b.state}`])),
-    i.blockers.filter(b => b.reason).map(b => el("div", { class: "small" }, b.reason)),
-    // aria-disabled rather than disabled while busy, so keyboard focus stays on the button.
-    actions ? el("div", { class: "acts" }, btn("Dispatch anyway", () => (ui.rows.get(key) || {}).busy || act(r, i, "/api/deps-ok"),
-      { "aria-disabled": rs.busy ? "true" : null, "data-focus": "depsok:" + key })) : null,
-    result(rs));
-}
-// Dispatch order: one list across repos, exactly as the tick takes it. While a save is in flight the
-// optimistic list (ui.order.local) is shown; a poll never redraws it mid-drag (see renderQueue and poll).
-const qref = e => `${e.repo}#${e.number}`;
-function orderSection(st, actions) {
-  const o = ui.order, q = o.local || st.queue || [], L = st.limits, free = L.freeSlots || 0;
-  const off = c => c || o.busy ? "true" : null;
-  const rows = q.map((e, i) => {
-    const k = qref(e), mv = (text, label, at, to) => btn(text, () => moveTo(k, to), { "aria-label": `${label} ${k}${text === "Top" ? " to the top" : ""}`, "aria-disabled": off(at), "data-focus": `${text}:${k}` });
-    const li = el("li", { "data-ref": k },
-      actions ? el("span", { class: "grip", draggable: "true", title: `Drag to move ${k}`, "aria-hidden": "true" }, "⠿") : null,
-      el("span", { class: "pos" }, `${i + 1}.`),
-      el("div", { class: "main" }, link(e.url, k), i < free ? el("span", { class: "chip next" }, "next") : null, e.pinned ? el("span", { class: "chip" }, "pinned") : null,
-        el("div", { class: "small" }, e.title)),
-      actions ? el("div", { class: "acts" }, mv("Top", "Move", i === 0, () => 0), mv("Up", "Move up", i === 0, j => j - 1), mv("Down", "Move down", i === q.length - 1, j => j + 1)) : null);
-    if (actions) dragRow(li, k);
-    return li;
-  });
-  return [el("h2", { id: "dq-h", style: "margin-top:.75rem" }, `Dispatch order (${q.length})`),
-    el("p", { class: "muted small" }, "Agents take issues from the top. " + (actions ? "Drag to reorder, or use the buttons. " : "") + "Issues you have not placed are taken in turn across repos, oldest first."),
-    q.length ? el("p", { class: "muted small" }, `${free} free slot${free === 1 ? "" : "s"}` + (free ? "; issues marked next dispatch on the next tick." :
-      `: the ${L.binding === "total" ? `total limit (${L.maxActive})` : `working limit (${L.maxConcurrent})`} is reached.`)) : null,
-    q.length ? el("ol", { class: "dq", "aria-labelledby": "dq-h" }, rows) : el("p", { class: "muted" }, "Nothing ready to dispatch."),
-    o.busy ? el("p", { class: "muted small" }, "Saving order...") : null,
-    o.err ? el("p", { class: "small st st-bad" }, "✕ Order not saved: " + o.err) : null,
-    actions && q.some(e => e.pinned) ? el("div", { class: "acts" }, btn("Reset order", () => o.busy || !confirm("Clear the saved order? Issues go back to being taken in turn across repos, oldest first.") ||
-      saveOrder(null, [], "Saved order cleared"), { "aria-disabled": off(false), "data-focus": "reset-order" })) : null];
-}
-// moveTo moves ref k to index to(currentIndex), saves the whole displayed list as the order, and announces it.
-function moveTo(k, to) {
-  const cur = (ui.order.local || last.queue || []).slice(), from = cur.findIndex(e => qref(e) === k);
-  if (ui.order.busy || from < 0) return;
-  const at = Math.max(0, Math.min(cur.length - 1, to(from)));
-  if (at === from) return;
-  cur.splice(at, 0, cur.splice(from, 1)[0]);
-  const next = cur.map((e, i) => ({ ...e, position: i + 1, pinned: true }));
-  saveOrder(next, next.map(qref), `${k} moved to position ${at + 1} of ${next.length}`);
-}
-// saveOrder shows next optimistically (null keeps the current list), posts refs, then reconciles or reverts.
-async function saveOrder(next, refs, msg) {
-  const o = ui.order, live = document.getElementById("live");
-  Object.assign(o, { local: next, busy: true, err: "" });
-  live.textContent = msg;
-  renderQueue();
-  try {
-    const j = await postAction("/api/queue-order", { order: refs });
-    o.saved = ++seq;
-    last.queue = j.queue;
-  } catch (e) {
-    o.err = e.message || String(e);
-    live.textContent = "Order not saved: " + o.err;
-  }
-  Object.assign(o, { local: null, busy: false });
-  renderQueue();
-}
-// HTML5 drag and drop for mice; pointer events for touch and pen, which do not fire drag events.
-function dragRow(li, k) {
-  const o = ui.order, g = li.firstChild;
-  const mark = t => { for (const n of li.parentNode ? li.parentNode.children : []) n.classList.toggle("over", n === t); };
-  const end = () => { if (o.drag) { o.drag = null; renderQueue(); } };
-  const drop = to => { const from = o.drag; o.drag = null; if (from && to && from !== to) moveTo(from, () => (o.local || last.queue).findIndex(e => qref(e) === to)); else renderQueue(); };
-  const rowAt = e => { const n = document.elementFromPoint && document.elementFromPoint(e.clientX, e.clientY); return n && n.closest("ol.dq > li"); };
-  g.addEventListener("dragstart", e => {
-    if (o.busy) return e.preventDefault();
-    o.drag = k; li.classList.add("dragging");
-    if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", k); }
-  });
-  g.addEventListener("dragend", end);
-  li.addEventListener("dragover", e => { if (o.drag) { e.preventDefault(); mark(li); } });
-  li.addEventListener("drop", e => { if (o.drag) { e.preventDefault(); drop(k); } });
-  g.addEventListener("pointerdown", e => {
-    if (e.pointerType === "mouse" || o.busy) return;
-    e.preventDefault(); o.drag = k; li.classList.add("dragging");
-    if (g.setPointerCapture) g.setPointerCapture(e.pointerId);
-  });
-  g.addEventListener("pointermove", e => { if (o.drag === k && e.pointerType !== "mouse") mark(rowAt(e)); });
-  g.addEventListener("pointerup", e => { if (o.drag === k && e.pointerType !== "mouse") { const t = rowAt(e); drop(t && t.dataset.ref); } });
-  g.addEventListener("pointercancel", end);
-}
-function queue(st) {
-  const repos = st.repos || [], held = r => r.held || [], actions = canAct();
-  // Ready issues appear in the dispatch order; repo cards keep held, in progress, and blocked.
-  const busy = repos.filter(r => r.error || held(r).length || r.inProgress.length || r.blocked.length);
-  const idle = repos.filter(r => !busy.includes(r) && !r.ready.length).map(r => r.name);
-  const row = (r, i) => { const rs = ui.rows.get(`${r.name}#${i.number}`); return el("li", {}, link(i.url, `#${i.number}`), ` ${i.title}`, rs && rs.path === "/api/deps-ok" ? result(rs) : null); };
-  const bucket = (name, list, r, fn) => list.length ? [el("h3", { class: "muted small" }, `${name} (${list.length})`),
-    el("ul", { class: "plain" }, list.map(i => fn(r, i)))] : el("p", { class: "muted small" }, `${name}: none`);
-  if (!repos.length) return el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>");
-  return [...orderSection(st, actions),
-    busy.length ? el("h2", {}, "By repo") : null,
-    el("div", { class: "cols" }, busy.map(r => el("section", { class: "card" }, el("h3", {}, r.name),
-      r.error ? el("p", { class: "st-bad" }, "✕ " + r.error) : null,
-      held(r).length ? bucket("Held, waiting on dependencies", held(r), r, (r, i) => heldRow(r, i, actions)) : null,
-      bucket("In progress", r.inProgress, r, row), bucket("Blocked", r.blocked, r, row)))),
-    idle.length ? el("p", { class: "muted", style: "margin-top:1rem" }, `Nothing queued: ${idle.join(", ")}.`) : null,
-  ];
-}
-
-// Backlog tab. Its controls are static HTML so typing in the filter is never interrupted by a poll;
-// open answer forms, their text, and per-row results live in ui and are redrawn from it.
-// The Repos tab keeps its open New issue forms (issues) and their results (created) the same way, keyed by repo.
-// ui.order holds the dispatch-order edit state: the optimistic list, an in-flight save, its error, the
-// ref being dragged, and the sequence number of the last successful save.
-const ui = { filter: "", hideEpics: true, forms: new Map(), rows: new Map(), userOpen: new Map(), issues: new Map(), created: new Map(),
-  order: { local: null, busy: false, err: "", drag: null, saved: 0 } };
+const ui = {
+  filter: "",
+  repo: "",
+  hideEpics: true,
+  forms: new Map(),
+  rows: new Map(),
+  issues: new Map(),
+  created: new Map(),
+  order: { local: null, busy: false, err: "", drag: null, saved: 0 },
+};
 let last = null, seq = 0;
 const canAct = () => !embedded && !!(last && last.actions);
-const isEpic = i => i.labels.some(l => l.toLowerCase() === "epic") || i.title.includes("EPIC");
-function matches(r, i) {
-  if (ui.hideEpics && isEpic(i)) return false;
-  const hay = `${r.name} #${i.number} ${i.title} ${i.labels.join(" ")} ${i.assignees.join(" ")}`.toLowerCase();
-  return ui.filter.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+const isEpic = c => (c.labels || []).some(l => l.toLowerCase() === "epic") || (c.title || "").includes("EPIC");
+
+function matchesCard(c) {
+  if (ui.repo && c.repo !== ui.repo) return false;
+  if (ui.hideEpics && (c.column === "backlog" || c.column === "blocked") && isEpic(c)) return false;
+  const q = ui.filter.trim().toLowerCase();
+  if (!q) return true;
+  const hay = `${c.repo} #${c.number} ${c.title || ""} ${(c.labels || []).join(" ")} ${(c.assignees || []).join(" ")} ${c.substatus || ""} ${c.pr ? "pr #" + c.pr.number : ""}`.toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
 }
+
 function btn(text, on, attrs) {
   const b = el("button", { type: "button", class: "b", ...attrs }, text);
   b.addEventListener("click", on);
   return b;
 }
+
 function result(rs) {
-  if (rs.busy) return el("p", { class: "muted small" }, "Working...");
-  return rs.msg ? el("p", { class: "small st " + (rs.ok ? "st-ok" : "st-bad") }, (rs.ok ? "✓ " : "✕ ") + rs.msg, rs.link ? [" ", link(rs.link, rs.linkText || "Open thread")] : null) : null;
+  if (!rs) return null;
+  if (rs.busy) return el("p", { class: "muted k-res" }, "Working...");
+  return rs.msg ? el("p", { class: "k-res st " + (rs.ok ? "st-ok" : "st-bad") }, (rs.ok ? "✓ " : "✕ ") + rs.msg, rs.link ? [" ", link(rs.link, rs.linkText || "Open thread")] : null) : null;
 }
-// postAction sends one action the way the server's guard requires and returns its JSON, or throws its error.
+
 async function postAction(path, payload) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Ergasterion": "1" }, body: JSON.stringify(payload) });
   const body = await res.text();
@@ -341,48 +237,23 @@ async function postAction(path, payload) {
   if (!res.ok || !j.ok) throw new Error(j.error || `request failed with HTTP ${res.status}`);
   return j;
 }
-async function act(r, i, path, text) {
-  const key = `${r.name}#${i.number}`, base = { repo: r.name, number: i.number, title: i.title, url: i.url, path };
+
+async function act(c, path, payload, clearForm) {
+  const key = cardKey(c), base = { repo: c.repo, number: c.number, title: c.title, url: c.url, path };
   ui.rows.set(key, { ...base, busy: true });
-  renderBacklog(); renderQueue();
+  renderBoard();
   let rs;
   try {
-    const j = await postAction(path, text == null ? { repo: r.name, number: i.number } : { repo: r.name, number: i.number, text });
+    const j = await postAction(path, { repo: c.repo, number: c.number, ...(payload || {}) });
     rs = { ok: true, msg: j.message, link: j.link };
-    if (text != null) ui.forms.delete(key);
+    if (clearForm) ui.forms.delete(key);
   } catch (e) { rs = { ok: false, msg: e.message || String(e) }; }
   ui.rows.set(key, { ...base, ...rs });
   document.getElementById("live").textContent = `${key}: ${rs.msg}`;
-  renderBacklog(); renderQueue();
+  renderBoard();
   if (!embedded) poll();
 }
-function backlogRow(r, i, actions) {
-  const key = `${r.name}#${i.number}`, rs = ui.rows.get(key) || {}, busy = rs.busy ? "" : null, open = ui.forms.has(key);
-  const meta = [i.note ? el("span", {}, i.note) : null,
-    i.assessing ? el("span", {}, el("span", { class: "st st-run" }, "● assessing"), i.assessLink ? [" ", link(i.assessLink, "Open thread")] : null) : null].filter(Boolean);
-  let form = null;
-  if (actions && open) {
-    const id = "ans-" + key.replace(/[^\w-]/g, "_");
-    const ta = el("textarea", { id, rows: 4, "data-focus": "ta:" + key, maxlength: 20000 });
-    ta.value = ui.forms.get(key);
-    const send = btn("Send to factory", () => act(r, i, "/api/answer", ta.value), { class: "b main", disabled: rs.busy || !ta.value.trim() ? "" : null, "data-focus": "send:" + key });
-    ta.addEventListener("input", () => { ui.forms.set(key, ta.value); send.disabled = !!(ui.rows.get(key) || {}).busy || !ta.value.trim(); });
-    form = el("div", { class: "ans" }, el("label", { for: id }, "Your answer to the open question (posted as a comment on the issue)"), ta,
-      el("div", { class: "acts" }, send,
-        btn("Reassess without a comment", () => act(r, i, "/api/answer", ""), { disabled: busy, "data-focus": "re:" + key }),
-        btn("Cancel", () => { ui.forms.delete(key); renderBacklog(); }, { "data-focus": "cancel:" + key })));
-  }
-  return el("li", { class: "card bl-row" },
-    el("div", {}, link(i.url, `#${i.number}`), " ", i.title, i.labels.map(l => el("span", { class: "chip" }, l))),
-    meta.length ? el("div", { class: "meta muted small" }, meta) : null,
-    actions ? el("div", { class: "acts" },
-      btn("Mark ready", () => act(r, i, "/api/ready"), { disabled: busy, "data-focus": "ready:" + key }),
-      btn("Answer", () => { open ? ui.forms.delete(key) : ui.forms.set(key, ""); renderBacklog(); const t = document.getElementById("ans-" + key.replace(/[^\w-]/g, "_")); if (t) t.focus(); },
-        { disabled: busy, "aria-expanded": String(open), "data-focus": "answer:" + key })) : null,
-    result(rs), form);
-}
-// Rows the owner acted on stay visible with their result after a refresh moves the issue out of the backlog.
-const ghostRow = g => el("li", { class: "card bl-row" }, el("div", {}, link(g.url, `#${g.number}`), " ", g.title), result(g));
+
 function keepFocus(fn) {
   const a = document.activeElement, k = a && a.dataset ? a.dataset.focus : null;
   const sel = k && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd, a.scrollTop] : null;
@@ -392,31 +263,298 @@ function keepFocus(fn) {
   n.focus();
   if (sel && n.setSelectionRange) { n.setSelectionRange(sel[0], sel[1]); n.scrollTop = sel[2]; }
 }
-function renderBacklog() {
-  if (!last) return;
-  const repos = last.repos || [], actions = canAct();
-  const groups = repos.map(r => {
-    const bl = r.backlog || [];
-    return { r, bl, items: bl.filter(i => matches(r, i)),
-      ghosts: [...ui.rows.values()].filter(g => g.repo === r.name && g.path !== "/api/deps-ok" && !g.busy && g.msg && !bl.some(i => i.number === g.number)) };
-  });
-  const full = groups.filter(g => g.bl.length || g.ghosts.length || g.r.error), empty = groups.filter(g => !full.includes(g)).map(g => g.r.name);
-  document.getElementById("bl-count").textContent = `${sum(groups, g => g.items.length)} of ${sum(groups, g => g.bl.length)} shown`;
-  keepFocus(() => document.getElementById("bl-list").replaceChildren(...[
-    actions ? null : el("p", { class: "muted small" }, "Actions are available in the live dashboard."),
-    repos.length ? null : el("p", { class: "muted" }, "No active repos. Run: ergasterion repo add <path>"),
-    ...full.map(g => {
-      const n = g.items.length, d = el("details", { class: "bl" }, el("summary", {}, `${g.r.name} (${n === g.bl.length ? n : `${n} of ${g.bl.length}`})`),
-        g.r.error ? el("p", { class: "st-bad" }, "✕ " + g.r.error) : null,
-        n || g.ghosts.length ? el("ul", { class: "bl-list" }, g.ghosts.map(ghostRow), g.items.map(i => backlogRow(g.r, i, actions))) : el("p", { class: "muted small" }, "No matches."));
-      d.open = ui.userOpen.has(g.r.name) ? ui.userOpen.get(g.r.name) : n + g.ghosts.length > 0;
-      d.firstChild.addEventListener("click", () => ui.userOpen.set(g.r.name, !d.open));
-      return d;
-    }),
-    empty.length ? el("p", { class: "muted", style: "margin-top:1rem" }, `Empty backlog: ${empty.join(", ")}.`) : null].filter(Boolean)));
+
+function readyOrderList(st) {
+  if (ui.order.local) return ui.order.local;
+  const raw = (st.board && st.board.ready) || [];
+  return raw;
 }
-document.getElementById("bl-filter").addEventListener("input", e => { ui.filter = e.target.value; ui.userOpen.clear(); renderBacklog(); });
-document.getElementById("bl-epics").addEventListener("change", e => { ui.hideEpics = e.target.checked; ui.userOpen.clear(); renderBacklog(); });
+
+function moveTo(k, to) {
+  const o = ui.order;
+  if (o.busy) return;
+  const allReady = readyOrderList(last).slice();
+  const queueCards = allReady.filter(c => c.substatus !== "skipped");
+  const rest = allReady.filter(c => c.substatus === "skipped");
+  const from = queueCards.findIndex(c => cardKey(c) === k);
+  if (from < 0) return;
+  const at = Math.max(0, Math.min(queueCards.length - 1, to(from)));
+  if (at === from) return;
+  queueCards.splice(at, 0, queueCards.splice(from, 1)[0]);
+  const free = (last.limits && last.limits.freeSlots) || 0;
+  const nextQueue = queueCards.map((c, i) => ({ ...c, position: i + 1, pinned: true, next: i < free }));
+  saveOrder([...nextQueue, ...rest], nextQueue.map(cardKey), `${k} moved to position ${at + 1} of ${nextQueue.length}`);
+}
+
+async function saveOrder(nextCards, refs, msg) {
+  const o = ui.order, live = document.getElementById("live");
+  Object.assign(o, { local: nextCards, busy: true, err: "" });
+  live.textContent = msg;
+  renderBoard();
+  try {
+    const j = await postAction("/api/queue-order", { order: refs });
+    o.saved = ++seq;
+    last.queue = j.queue || [];
+    if (!embedded) poll();
+  } catch (e) {
+    o.err = e.message || String(e);
+    live.textContent = "Order not saved: " + o.err;
+  }
+  Object.assign(o, { local: null, busy: false });
+  renderBoard();
+}
+
+function attachDrag(node, k, grip) {
+  const o = ui.order;
+  const mark = t => { for (const n of node.parentNode ? node.parentNode.children : []) n.classList.toggle("over", n === t); };
+  const end = () => { if (o.drag) { o.drag = null; renderBoard(); } };
+  const drop = to => {
+    const from = o.drag; o.drag = null;
+    if (from && to && from !== to) {
+      const q = readyOrderList(last).filter(c => c.substatus !== "skipped");
+      moveTo(from, () => q.findIndex(c => cardKey(c) === to));
+    } else renderBoard();
+  };
+  const cardAt = e => { const n = document.elementFromPoint && document.elementFromPoint(e.clientX, e.clientY); return n && n.closest(".kcard[data-ref]"); };
+  grip.addEventListener("dragstart", e => {
+    if (o.busy) return e.preventDefault();
+    o.drag = k; node.classList.add("dragging");
+    if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", k); }
+  });
+  grip.addEventListener("dragend", end);
+  node.addEventListener("dragover", e => { if (o.drag) { e.preventDefault(); mark(node); } });
+  node.addEventListener("drop", e => { if (o.drag) { e.preventDefault(); drop(k); } });
+  grip.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || o.busy) return;
+    e.preventDefault(); o.drag = k; node.classList.add("dragging");
+    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", e => { if (o.drag === k && e.pointerType !== "mouse") mark(cardAt(e)); });
+  grip.addEventListener("pointerup", e => { if (o.drag === k && e.pointerType !== "mouse") { const t = cardAt(e); drop(t && t.dataset.ref); } });
+  grip.addEventListener("pointercancel", end);
+}
+
+function prChips(pr) {
+  if (!pr) return [];
+  const chips = [el("span", { class: "chip" }, link(pr.url, `PR #${pr.number}` + (pr.state === "merged" ? " merged" : pr.draft ? " draft" : "")))];
+  if (pr.inMergeQueue) chips.push(el("span", { class: "chip warn" }, pr.mergeQueuePosition ? `Queue #${pr.mergeQueuePosition}` : "In queue"));
+  else if (pr.autoMerge) chips.push(el("span", { class: "chip warn" }, "Auto-merge"));
+  else if (pr.mergeStateStatus === "CLEAN" && pr.state === "open" && !pr.draft) chips.push(el("span", { class: "chip ok" }, "Ready to merge"));
+  if (pr.reviewDecision === "APPROVED") chips.push(el("span", { class: "chip ok" }, "Approved"));
+  else if (pr.reviewDecision === "CHANGES_REQUESTED") chips.push(el("span", { class: "chip bad" }, "Changes requested"));
+  else if (pr.state === "open" && !pr.draft && !pr.inMergeQueue && pr.mergeStateStatus !== "CLEAN") chips.push(el("span", { class: "chip rev" }, "Review needed"));
+  if (pr.checksState === "SUCCESS") chips.push(el("span", { class: "chip ok" }, "CI passing"));
+  else if (pr.checksState === "FAILURE" || pr.checksState === "ERROR") chips.push(el("span", { class: "chip bad" }, "CI failing"));
+  else if (pr.checksState === "PENDING" || pr.checksState === "EXPECTED") chips.push(el("span", { class: "chip warn" }, "CI pending"));
+  return chips;
+}
+
+function renderCard(c, colKey, qIdx, qLen, actions, now) {
+  const key = cardKey(c), rs = ui.rows.get(key) || {}, busy = rs.busy ? "" : null, open = ui.forms.has(key);
+  const isQueueCard = colKey === "ready" && c.substatus !== "skipped";
+  const topLeft = [];
+  let grip = null;
+  if (actions && isQueueCard) {
+    grip = el("span", { class: "grip", draggable: "true", title: `Drag to reorder ${key}`, "aria-hidden": "true" }, "⠿");
+    topLeft.push(grip);
+  }
+  if (colKey === "ready" && c.position) topLeft.push(el("span", { class: "pos" }, `#${c.position}`));
+  topLeft.push(link(c.url, key));
+
+  const badges = [];
+  if (colKey === "ready") {
+    if (c.next) badges.push(el("span", { class: "chip next" }, "next"));
+    if (c.pinned) badges.push(el("span", { class: "chip" }, "pinned"));
+    if (c.substatus === "skipped") badges.push(el("span", { class: "chip warn" }, "skipped"));
+  }
+  if (colKey === "blocked") {
+    if (c.substatus === "blocked") badges.push(el("span", { class: "chip bad" }, "blocked"));
+    else if (c.substatus === "held") badges.push(el("span", { class: "chip warn" }, "held"));
+    else if (c.substatus === "needs-design") badges.push(el("span", { class: "chip rev" }, "needs design"));
+  }
+  if (colKey === "inProgress") {
+    if (c.substatus === "needs-input") badges.push(el("span", { class: "chip warn" }, "needs input"));
+    else if (c.substatus === "stale") badges.push(el("span", { class: "chip warn" }, "no active thread"));
+  }
+  if (c.pr) badges.push(...prChips(c.pr));
+  for (const lbl of (c.labels || []).slice(0, 4)) {
+    if (["ready", "in-progress", "blocked", "deps-ok"].includes(lbl)) continue;
+    badges.push(el("span", { class: "chip" }, lbl));
+  }
+
+  const meta = [];
+  if (c.thread) {
+    if (colKey === "done") {
+      meta.push(el("span", {}, status("completed")));
+      if (c.thread.updatedAt) meta.push(el("span", {}, ago(c.thread.updatedAt, now)));
+    } else {
+      meta.push(el("span", {}, status(c.thread.status, c.thread.waitingForInput ? " (needs input)" : "")));
+      if (c.thread.createdAt) meta.push(el("span", {}, dur(now - Date.parse(c.thread.createdAt))));
+    }
+    const model = [c.thread.provider, c.thread.model].filter(Boolean).join(" / ");
+    if (model) meta.push(el("span", {}, model));
+    if (c.thread.link) meta.push(el("span", {}, link(c.thread.link, "Thread")));
+  }
+  if (c.note) meta.push(el("span", { class: "st-wait" }, c.note));
+  if (c.assessing) meta.push(el("span", {}, el("span", { class: "st st-run" }, "● assessing"), c.assessLink ? [" ", link(c.assessLink, "Thread")] : null));
+
+  const blockerList = (c.blockers || []).length ? el("div", { class: "blockers" },
+    c.blockers.map(b => el("div", {}, el("span", { class: "st st-wait" }, "◆ "), link(b.url, b.ref), ` ${b.state}`, b.reason ? ` — ${b.reason}` : ""))) : null;
+
+  const rightTop = [];
+  if (actions && isQueueCard && qLen > 1) {
+    const off = cond => cond || ui.order.busy ? "true" : null;
+    rightTop.push(el("div", { class: "mv-acts" },
+      btn("Top", () => moveTo(key, () => 0), { class: "b tiny", "aria-label": `Move ${key} to top`, "aria-disabled": off(qIdx === 0), "data-focus": "top:" + key }),
+      btn("↑", () => moveTo(key, j => j - 1), { class: "b tiny", "aria-label": `Move ${key} up`, "aria-disabled": off(qIdx === 0), "data-focus": "up:" + key }),
+      btn("↓", () => moveTo(key, j => j + 1), { class: "b tiny", "aria-label": `Move ${key} down`, "aria-disabled": off(qIdx === qLen - 1), "data-focus": "dn:" + key })));
+  }
+
+  let acts = [];
+  if (actions) {
+    const openAns = () => {
+      open ? ui.forms.delete(key) : ui.forms.set(key, "");
+      renderBoard();
+      const ta = document.getElementById("ans-" + key.replace(/[^\w-]/g, "_"));
+      if (ta) ta.focus();
+    };
+    const confirmKick = () => {
+      const prNote = c.pr && c.pr.state === "open" ? `\nOpen PR #${c.pr.number} will be closed.` : "";
+      if (!confirm(`Kick out ${key}?\nRemoves in-progress/ready labels and tells any active thread to stop.${prNote}`)) return;
+      act(c, "/api/kick", { closePR: true }, false);
+    };
+    if (colKey === "backlog") {
+      acts = [
+        btn("Ready", () => act(c, "/api/ready"), { class: "b main", disabled: busy, "data-focus": "ready:" + key }),
+        btn("Answer", openAns, { disabled: busy, "aria-expanded": String(open), "data-focus": "ans:" + key }),
+      ];
+    } else if (colKey === "ready") {
+      acts = [
+        btn("Unready", () => act(c, "/api/unready"), { disabled: busy, "data-focus": "unready:" + key }),
+      ];
+    } else if (colKey === "blocked") {
+      if (c.substatus === "held") {
+        acts = [
+          btn("Dispatch anyway", () => act(c, "/api/deps-ok"), { class: "b main", disabled: busy, "data-focus": "depsok:" + key }),
+          btn("Unready", () => act(c, "/api/unready"), { disabled: busy, "data-focus": "unready:" + key }),
+        ];
+      } else if (c.substatus === "blocked") {
+        acts = [
+          btn("Ready", () => act(c, "/api/ready"), { class: "b main", disabled: busy, "data-focus": "ready:" + key }),
+          btn("Answer", openAns, { disabled: busy, "aria-expanded": String(open), "data-focus": "ans:" + key }),
+          btn("Unready", () => act(c, "/api/unready"), { disabled: busy, "data-focus": "unready:" + key }),
+        ];
+      } else {
+        acts = [
+          btn("Ready", () => act(c, "/api/ready"), { class: "b main", disabled: busy, "data-focus": "ready:" + key }),
+          btn("Answer", openAns, { disabled: busy, "aria-expanded": String(open), "data-focus": "ans:" + key }),
+        ];
+      }
+    } else if (colKey === "inProgress" || colKey === "inReview" || colKey === "merging") {
+      acts = [
+        btn("Kick out", confirmKick, { class: "b danger", disabled: busy, "data-focus": "kick:" + key }),
+      ];
+    }
+  }
+
+  let form = null;
+  if (actions && open) {
+    const id = "ans-" + key.replace(/[^\w-]/g, "_");
+    const ta = el("textarea", { id, rows: 3, "data-focus": "ta:" + key, maxlength: 20000, placeholder: "Answer open question (posted as comment)" });
+    ta.value = ui.forms.get(key);
+    const send = btn("Send & assess", () => act(c, "/api/answer", { text: ta.value }, true), { class: "b main", disabled: rs.busy || !ta.value.trim() ? "" : null, "data-focus": "send:" + key });
+    ta.addEventListener("input", () => { ui.forms.set(key, ta.value); send.disabled = !!(ui.rows.get(key) || {}).busy || !ta.value.trim(); });
+    form = el("div", { class: "ans" }, ta,
+      el("div", { class: "acts" }, send,
+        btn("Reassess", () => act(c, "/api/answer", { text: "" }, true), { disabled: busy, "data-focus": "re:" + key }),
+        btn("Cancel", () => { ui.forms.delete(key); renderBoard(); }, { "data-focus": "cancel:" + key })));
+  }
+
+  const card = el("article", { class: "kcard", "data-ref": key },
+    el("div", { class: "kcard-top" }, el("div", { class: "kcard-ref" }, topLeft), rightTop.length ? rightTop : null),
+    el("div", { class: "kcard-title" }, c.title),
+    badges.length ? el("div", { class: "chips" }, badges) : null,
+    blockerList,
+    meta.length ? el("div", { class: "kcard-meta" }, meta) : null,
+    acts.length ? el("div", { class: "acts" }, acts) : null,
+    result(rs),
+    form);
+  if (grip) attachDrag(card, key, grip);
+  return card;
+}
+
+function renderBoard() {
+  if (!last || ui.order.drag) return;
+  const st = last, now = Date.parse(st.generatedAt) || Date.now(), actions = canAct(), L = st.limits || {};
+  const board = st.board || { backlog: [], ready: [], blocked: [], inProgress: [], inReview: [], merging: [], done: [] };
+  const att = attention(st, now);
+  document.getElementById("board-att").replaceChildren(...(att.length ? [
+    el("div", { class: "card attention" }, el("h3", {}, "Needs attention"), el("ul", {}, att.map(i => el("li", {}, i))))
+  ] : []));
+
+  // Keep repo selector synchronized without losing the chosen value.
+  const sel = document.getElementById("b-repo"), prevRepo = ui.repo;
+  const repoOpts = [el("option", { value: "" }, "All repos"), ...(st.repos || []).map(r => el("option", { value: r.name }, r.name))];
+  sel.replaceChildren(...repoOpts);
+  sel.value = (st.repos || []).some(r => r.name === prevRepo) ? prevRepo : "";
+  ui.repo = sel.value;
+
+  const free = L.freeSlots || 0;
+  document.getElementById("b-cap").textContent = `${L.working || 0}/${L.maxConcurrent || 0} working · ${(L.working || 0) + (L.waiting || 0)}/${L.maxActive || 0} total · ${free} free`;
+
+  const readyAll = readyOrderList(st);
+  const readyQueue = readyAll.filter(c => c.substatus !== "skipped");
+  let shownTotal = 0, allTotal = 0;
+
+  keepFocus(() => {
+    const cols = COLUMNS.map(col => {
+      const source = col.key === "ready" ? readyAll : (board[col.key] || []);
+      const filtered = source.filter(matchesCard);
+      shownTotal += filtered.length;
+      allTotal += source.length;
+      const headActs = [];
+      if (col.key === "ready" && actions && readyQueue.some(c => c.pinned)) {
+        headActs.push(btn("Reset order", () => {
+          if (ui.order.busy) return;
+          if (!confirm("Clear the saved dispatch order? Issues return to round-robin across repos, oldest first.")) return;
+          saveOrder(null, [], "Saved order cleared");
+        }, { class: "b tiny", "aria-disabled": ui.order.busy ? "true" : null, "data-focus": "reset-order" }));
+      }
+      const orderNote = col.key === "ready" && ui.order.busy ? el("p", { class: "muted small" }, "Saving order...") :
+        col.key === "ready" && ui.order.err ? el("p", { class: "small st st-bad" }, "✕ " + ui.order.err) : null;
+      return el("section", { class: `kcol kcol-${col.key}`, "aria-label": col.title },
+        el("div", { class: "khead" },
+          el("div", { class: "khead-title" }, col.title, el("span", { class: "badge" }, String(filtered.length === source.length ? source.length : `${filtered.length}/${source.length}`))),
+          headActs.length ? el("div", {}, headActs) : null),
+        orderNote,
+        el("div", { class: "kcards" },
+          filtered.length ? filtered.map(c => renderCard(c, col.key, col.key === "ready" ? readyQueue.findIndex(x => cardKey(x) === cardKey(c)) : -1, readyQueue.length, actions, now))
+            : el("p", { class: "k-empty" }, source.length ? "No matches." : "Empty.")));
+    });
+    document.getElementById("board-grid").replaceChildren(...cols);
+  });
+  document.getElementById("b-count").textContent = `${shownTotal} of ${allTotal} shown`;
+
+  // Extra threads (active assessments and non-factory threads) tucked below the board.
+  const openExtra = new Set([...document.querySelectorAll("#board-extra details[open][data-key]")].map(d => d.dataset.key));
+  const assess = (st.threads || []).filter(t => t.assess && t.active);
+  const other = (st.threads || []).filter(t => !t.factory && !(t.assess && t.active));
+  const extras = [];
+  if (assess.length) extras.push(el("details", { "data-key": "assess" }, el("summary", {}, `Assessing (${assess.length})`),
+    el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, assess.map(t => el("tr", {},
+      el("td", {}, status(t.status)), el("td", {}, link(t.link, parseThread(t).ref + " " + parseThread(t).title)), el("td", { class: "muted" }, t.repo),
+      el("td", { class: "muted" }, ago(t.updatedAt, now))))))));
+  if (other.length) extras.push(el("details", { "data-key": "other" }, el("summary", {}, `Other threads in active repos (${other.length})`),
+    el("div", { class: "scroll" }, el("table", {}, el("tbody", {}, other.map(t => el("tr", {},
+      el("td", {}, status(t.status)), el("td", {}, link(t.link, t.title || t.threadId)), el("td", { class: "muted" }, t.repo),
+      el("td", { class: "muted" }, ago(t.updatedAt, now))))))));
+  document.getElementById("board-extra").replaceChildren(...extras);
+  for (const d of document.querySelectorAll("#board-extra details[data-key]")) if (openExtra.has(d.dataset.key)) d.open = true;
+}
+
+document.getElementById("b-filter").addEventListener("input", e => { ui.filter = e.target.value; renderBoard(); });
+document.getElementById("b-repo").addEventListener("change", e => { ui.repo = e.target.value; renderBoard(); });
+document.getElementById("b-epics").addEventListener("change", e => { ui.hideEpics = e.target.checked; renderBoard(); });
 
 function gauge(g, ceil, now) {
   const pct = Math.round(g.w.usedPercent), clamped = Math.min(100, Math.max(0, g.w.usedPercent));
@@ -442,21 +580,23 @@ function bars(title, counts, key) {
 }
 
 function metrics(st, now) {
-  const L = st.limits, s = st.stats || {}, repos = st.repos || [], gd = gaugeData(st);
+  const L = st.limits, s = st.stats || {}, b = st.board || {}, gd = gaugeData(st);
   const tile = (v, l) => el("div", { class: "card tile" }, el("div", { class: "v" }, String(v)), el("div", { class: "l" }, l));
   const quiet = [gd.noData.length ? `No usage data: ${gd.noData.join(", ")}.` : "", gd.disabled.length ? `Disabled: ${gd.disabled.join(", ")}.` : ""].filter(Boolean).join(" ");
   return [
     el("div", { class: "tiles" },
       tile(`${L.working} / ${L.maxConcurrent}`, "Working"),
       tile(L.waiting, "Waiting on CI or input"),
-      tile(`${L.working + L.waiting} / ${L.maxActive}`, "Total, of the total limit"),
-      tile(sum(repos, r => r.ready.length), "Ready to dispatch"),
-      tile(sum(repos, r => (r.held || []).length), "Held"),
-      tile(sum(repos, r => r.inProgress.length), "In progress"),
-      tile(sum(repos, r => r.blocked.length), "Blocked"),
+      tile(`${L.working + L.waiting} / ${L.maxActive}`, "Total, of total limit"),
+      tile((b.backlog || []).length, "Backlog"),
+      tile((b.ready || []).length, "Ready"),
+      tile((b.blocked || []).length, "Blocked / Needs design"),
+      tile((b.inProgress || []).length, "In progress"),
+      tile((b.inReview || []).length, "In review"),
+      tile((b.merging || []).length, "Merging / In queue"),
       tile(s.completed24h || 0, "Completed, 24h"),
       tile(s.completed7d || 0, "Completed, 7d"),
-      tile(s.failed7d || 0, "Failed or interrupted, 7d")),
+      tile(s.failed7d || 0, "Failed / interrupted, 7d")),
     el("p", { class: "muted small" }, "Completed and failed counts cover factory threads t3 still lists in active repos, timed by their last update."),
     el("h2", {}, "Usage"),
     gd.gauges.length ? el("div", { class: "gauges" }, gd.gauges.map(g => gauge(g, gd.ceil, now))) : el("p", { class: "muted" }, "No provider reports usage."),
@@ -482,7 +622,6 @@ async function createIssue(r) {
   renderRepos();
   if (!embedded) poll();
 }
-// The row under a repo holds its open New issue form, its last result, or nothing.
 function newIssueRow(r) {
   const k = r.name, f = ui.issues.get(k), rs = ui.created.get(k) || {}, id = niId(k);
   if (!f && !rs.msg && !rs.busy) return null;
@@ -497,11 +636,20 @@ function newIssueRow(r) {
     ta.addEventListener("input", () => { f.body = ta.value; });
     cb.addEventListener("change", () => { f.ready = cb.checked; });
     form = el("div", { class: "ans" }, el("label", { for: ti.id }, "Title"), ti,
-      el("label", { for: ta.id }, "Description (optional, markdown, posted to GitHub as written)"), ta,
+      el("label", { for: ta.id }, "Description (optional, markdown)"), ta,
       el("div", {}, el("label", {}, cb, " Mark ready immediately"), el("p", { class: "muted small", id: id + "-h" }, `Adds ${r.label}; dispatches on the next tick unless a dependency holds it.`)),
       el("div", { class: "acts" }, go, btn("Cancel", () => { ui.issues.delete(k); renderRepos(); }, { "data-focus": "nx:" + k })));
   }
-  return el("tr", { class: "nf-row" }, el("td", { colspan: 8 }, el("div", { class: "nf" }, form, result(rs))));
+  return el("tr", { class: "nf-row" }, el("td", { colspan: 9 }, el("div", { class: "nf" }, form, result(rs))));
+}
+function workflowCell(wf) {
+  if (!wf || !wf.custom) return el("span", { class: "muted" }, "default");
+  if (wf.error) return el("span", { class: "st st-bad small" }, "✕ " + wf.error);
+  const parts = [];
+  if (wf.nodeCount) parts.push(`${wf.nodeCount} nodes`);
+  if (wf.exitConditionCount) parts.push(`${wf.exitConditionCount} check${wf.exitConditionCount === 1 ? "" : "s"}`);
+  if (wf.hasPrompt) parts.push("prompt");
+  return el("span", { class: "chip ok" }, parts.length ? `custom (${parts.join(", ")})` : "custom");
 }
 function reposTab(st, now) {
   const L = st.limits, t = st.lastTick, actions = canAct();
@@ -514,35 +662,19 @@ function reposTab(st, now) {
   return [
     (st.repos || []).length && !actions ? el("p", { class: "muted small" }, "Actions are available in the live dashboard.") : null,
     (st.repos || []).length ? el("div", { class: "scroll" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Ready", "Held", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Repo", "Path", "Ready label", "Provider / model", "Workflow", "Ready", "Held", "In progress", "Blocked"].map(h => el("th", { scope: "col" }, h)))),
       el("tbody", {}, st.repos.flatMap(r => [el("tr", {}, el("td", {}, r.name, r.warning ? el("div", { class: "small st st-wait" }, "◆ " + r.warning) : null, actions ? el("div", { class: "acts" }, toggle(r)) : null),
         el("td", { class: "muted small" }, r.path), el("td", {}, r.label),
         el("td", {}, [r.provider, r.model].filter(Boolean).join(" / ") || el("span", { class: "muted" }, "default")),
+        el("td", {}, workflowCell(r.workflow)),
         [r.ready, r.held || [], r.inProgress, r.blocked].map(l => el("td", { class: "n" }, String(l.length)))), actions ? newIssueRow(r) : null])))) : el("p", { class: "muted" }, "No active repos."),
     el("h2", {}, "Limits"),
     el("p", {}, `At most ${L.maxConcurrent} working factory threads, and ${L.maxActive} in total counting those waiting on CI or input. Dispatch pauses when a usage window reaches ${L.usageCeilingPercent}%. Tick every ${L.tickInterval}.`),
     st.ghUser ? el("p", { class: "muted small" }, `GitHub account: ${st.ghUser} (pinned).`) : null,
-    el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Remove one: ", el("code", {}, "ergasterion repo remove <name>"), "."),
+    el("p", { class: "muted small" }, "Add a repo: ", el("code", {}, "ergasterion repo add <path>"), ". Validate a repo workflow: ", el("code", {}, "ergasterion workflow validate --dir <path>"), "."),
     t ? el("details", { "data-key": "tick" }, el("summary", {}, `Last tick ${ago(t.at, now)}${t.dryRun ? " (dry run)" : ""}: ${t.dispatched} dispatched`),
       el("pre", {}, (t.lines || []).join("\n") || "No output.")) : el("p", { class: "muted" }, "No tick recorded yet."),
   ];
-}
-
-function render(st) {
-  last = st;
-  const now = Date.parse(st.generatedAt) || Date.now(), L = st.limits, repos = st.repos || [], t = st.lastTick, att = attention(st, now);
-  const ready = sum(repos, r => r.ready.length);
-  document.getElementById("summary").textContent = `${L.working} working, ${L.waiting} waiting on CI, ${ready} queued, ${sum(repos, r => (r.held || []).length)} held, ` +
-    `${sum(repos, r => r.blocked.length)} blocked, ` + (t ? `last tick ${ago(t.at, Date.now())}` : "no tick yet") +
-    (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
-  const open = new Set([...document.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));
-  const fill = (id, kids) => document.getElementById(id).replaceChildren(...[kids].flat().filter(Boolean));
-  fill("p-work", work(st, now, att)); renderQueue(); fill("p-metrics", metrics(st, now)); renderRepos();
-  for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
-  renderBacklog();
-  const badge = (id, n, dot) => document.getElementById(id).replaceChildren(id.slice(2)[0].toUpperCase() + id.slice(3),
-    n ? el("span", { class: "badge" }, String(n)) : "", dot ? el("span", { class: "dot", title: "Needs attention" }, "▲", el("span", { class: "sr" }, " needs attention")) : "");
-  badge("t-work", L.activeFactoryThreads, att.length); badge("t-queue", ready); badge("t-backlog", sum(repos, r => (r.backlog || []).length)); badge("t-metrics"); badge("t-repos");
 }
 
 function renderRepos() {
@@ -551,10 +683,27 @@ function renderRepos() {
   keepFocus(() => p.replaceChildren(...reposTab(last, Date.parse(last.generatedAt) || Date.now()).filter(Boolean)));
   if (open) p.querySelector("details").open = true;
 }
-function renderQueue() { if (last && !ui.order.drag) keepFocus(() => document.getElementById("p-queue").replaceChildren(...[queue(last)].flat().filter(Boolean))); }
+
+function render(st) {
+  last = st;
+  const now = Date.parse(st.generatedAt) || Date.now(), L = st.limits, b = st.board || {}, t = st.lastTick, att = attention(st, now);
+  const activeCount = (b.inProgress || []).length + (b.inReview || []).length + (b.merging || []).length;
+  document.getElementById("summary").textContent = `${L.working} working, ${(b.ready || []).length} ready, ${(b.blocked || []).length} blocked/needs design, ${activeCount} active, ` +
+    (t ? `last tick ${ago(t.at, Date.now())}` : "no tick yet") +
+    (embedded ? `. Snapshot from ${new Date(now).toLocaleString()}.` : ".");
+  renderBoard();
+  document.getElementById("p-metrics").replaceChildren(...metrics(st, now).filter(Boolean));
+  renderRepos();
+  const badge = (id, n, dot) => document.getElementById(id).replaceChildren(id.slice(2)[0].toUpperCase() + id.slice(3),
+    n ? el("span", { class: "badge" }, String(n)) : "", dot ? el("span", { class: "dot", title: "Needs attention" }, "▲", el("span", { class: "sr" }, " needs attention")) : "");
+  badge("t-board", activeCount + (b.ready || []).length, att.length);
+  badge("t-metrics");
+  badge("t-repos", (st.repos || []).length);
+}
 
 function select(name, focus) {
-  if (!TABS.includes(name)) name = "work";
+  if (name === "work" || name === "queue" || name === "backlog" || !TABS.includes(name)) name = "board";
+  document.body.classList.toggle("wide", name === "board");
   for (const id of TABS) {
     const tab = document.getElementById("t-" + id), on = id === name;
     tab.setAttribute("aria-selected", on); tab.tabIndex = on ? 0 : -1;
@@ -576,7 +725,6 @@ addEventListener("hashchange", () => select(location.hash.slice(1)));
 select(location.hash.slice(1));
 
 const embedded = JSON.parse(document.getElementById("state").textContent);
-// A poll that started before the latest successful order save may carry the old order, so it is dropped.
 const poll = () => { const s = ++seq; return fetch("/api/state").then(r => r.json()).then(st => { if (s > ui.order.saved) render(st); })
   .catch(e => { document.getElementById("summary").textContent = "Cannot reach ergasterion: " + e + ". Is `ergasterion serve` running?"; }); };
 if (embedded) {
