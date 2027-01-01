@@ -141,3 +141,45 @@ func TestDashboardHTMLColumnsAndNoViewportHeightUnits(t *testing.T) {
 		t.Errorf("dashboard HTML must not use height:100%%")
 	}
 }
+
+func TestBoardActiveCardsOmitSkipNote(t *testing.T) {
+	assigned := func(i *Issue) { i.Assignees = []User{{Login: "jamesaorson"}} }
+	issues := []Issue{
+		issue(1, labels("in-progress"), assigned),
+		issue(2, labels("in-progress"), assigned),
+		issue(3, labels("in-progress"), assigned),
+		issue(4, labels("ready"), assigned),
+		issue(5, labels(), assigned),
+	}
+	threads := []Thread{
+		{ThreadID: "t1", Title: "[ergasterion] o/r#1: wip", Status: "running"},
+		{ThreadID: "t2", Title: "[ergasterion] o/r#2: review", Status: "waiting"},
+		{ThreadID: "t3", Title: "[ergasterion] o/r#3: merge", Status: "waiting"},
+	}
+	prs := []PRInfo{
+		{Number: 20, URL: "https://github.com/o/r/pull/20", State: "open", Draft: false, ClosingIssues: []int{2}},
+		{Number: 30, URL: "https://github.com/o/r/pull/30", State: "open", Draft: false, InMergeQueue: true, ClosingIssues: []int{3}},
+	}
+	b := buildBoard([]boardRepoData{{
+		repo:    Repo{Name: "o/r", Label: "ready"},
+		issues:  issues,
+		threads: threads,
+		prs:     prs,
+	}}, nil, 1)
+
+	if len(b.InProgress) != 1 || b.InProgress[0].Note != "" {
+		t.Fatalf("inProgress card should omit skip note: %+v", b.InProgress)
+	}
+	if len(b.InReview) != 1 || b.InReview[0].Note != "" {
+		t.Fatalf("inReview card should omit skip note: %+v", b.InReview)
+	}
+	if len(b.Merging) != 1 || b.Merging[0].Note != "" {
+		t.Fatalf("merging card should omit skip note: %+v", b.Merging)
+	}
+	if len(b.Ready) != 1 || b.Ready[0].Note == "" {
+		t.Fatalf("skipped ready card should keep skip note: %+v", b.Ready)
+	}
+	if len(b.Backlog) != 1 || b.Backlog[0].Note == "" {
+		t.Fatalf("backlog card should keep skip note: %+v", b.Backlog)
+	}
+}

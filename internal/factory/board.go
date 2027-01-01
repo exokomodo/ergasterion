@@ -203,11 +203,13 @@ func buildBoard(inputs []boardRepoData, queue []QueueEntry, freeSlots int) Board
 				card.Column = "blocked"
 				card.Substatus = "blocked"
 				if hasActiveT {
+					card.Note = ""
 					card.Thread = summarizeThread(activeT)
 				}
 				b.Blocked = append(b.Blocked, card)
 
 			case is.has(labelInProgress) || hasActiveT:
+				card.Note = ""
 				if mt != nil {
 					card.Thread = summarizeThread(*mt)
 				}
